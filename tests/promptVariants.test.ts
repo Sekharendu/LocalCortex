@@ -9,13 +9,13 @@ import { buildPrompt, formatHistory } from "../src/generation/promptBuilder.js";
 import { LEGACY_RAG_SYSTEM_PROMPT as RAG_SYSTEM_PROMPT, generate } from "../src/generation/llm.js";
 import { PARTIAL_ANSWER_SYSTEM_PROMPT, PARTIAL_ANSWER_REMINDER, C_SYSTEM_PROMPT } from "../src/generation/promptVariants.js";
 import { answerQuestion, answerQuestionStream, contextBudget, retrieveForQuestion } from "../src/rag.js";
-import { contextConfig, rerankConfig } from "../src/config.js";
+import { contextConfig } from "../src/config.js";
 import { countTokens } from "../src/generation/tokens.js";
 
 const chunk = { text: "A supported fact.", source: "paper.pdf", score: .8 };
 const history = [{ role: "user" as const, content: "Earlier question?" }, { role: "assistant" as const, content: "Earlier answer." }];
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-const original = { expand: contextConfig.expand, rerank: rerankConfig.enabled };
+const original = { expand: contextConfig.expand };
 const fetchMock = vi.fn<typeof fetch>();
 
 type Body = { messages: { role: string; content: string }[] };
@@ -27,14 +27,14 @@ beforeEach(() => {
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "a".repeat(32));
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-token");
   vi.stubGlobal("fetch", fetchMock);
-  contextConfig.expand = true; rerankConfig.enabled = false;
+  contextConfig.expand = true;
   mocks.scope.mockResolvedValue({ status: "resolved", documentIds: ["paper"] });
   mocks.retrieve.mockResolvedValue([chunk]); mocks.assemble.mockResolvedValue([chunk]);
   fetchMock.mockImplementation(async () => Response.json({ result: { choices: [{ message: { content: "A supported answer." } }] }, success: true }));
 });
 afterEach(() => {
   vi.unstubAllGlobals(); vi.unstubAllEnvs();
-  contextConfig.expand = original.expand; rerankConfig.enabled = original.rerank;
+  contextConfig.expand = original.expand;
 });
 
 describe("opt-in partial answer prompts", () => {

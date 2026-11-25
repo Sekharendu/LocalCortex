@@ -9,11 +9,6 @@ export const answerConfig = {
 };
 const legacyDefaults = answerConfig.profile === "legacy";
 
-export const rerankConfig = {
-  enabled: process.env.RERANK_ENABLED === "1",
-  candidateLimit: 50,
-};
-
 export const retrievalConfig = {
   topK: Number(process.env.RETRIEVE_TOP_K ?? (legacyDefaults ? 5 : 15)),
   // Chosen by scripts/calibrate-threshold.ts: general-knowledge questions top out at

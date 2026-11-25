@@ -77,13 +77,20 @@ export async function createConversation(title: string, spaceId: string): Promis
 }
 
 /** Most recently active first; only one Space's chats when `spaceId` is given. */
-export async function listConversations(spaceId?: string): Promise<ConversationSummary[]> {
+/** Most recently active first; `spaceId` limits to one Space, `userId` to that user's Spaces. */
+export async function listConversations(spaceId?: string, userId?: string): Promise<ConversationSummary[]> {
   if (spaceId !== undefined && !UUID_RE.test(spaceId)) return [];
-  const { rows } = spaceId === undefined
-    ? await pool.query<ConversationRow>(`SELECT ${CONV_COLUMNS} FROM conversations ORDER BY updated_at DESC`)
+  const { rows } = userId === undefined
+    ? await pool.query<ConversationRow>(
+        `SELECT ${CONV_COLUMNS} FROM conversations WHERE $1::uuid IS NULL OR space_id = $1::uuid ORDER BY updated_at DESC`,
+        [spaceId ?? null],
+      )
     : await pool.query<ConversationRow>(
-        `SELECT ${CONV_COLUMNS} FROM conversations WHERE space_id = $1 ORDER BY updated_at DESC`,
-        [spaceId],
+        `SELECT ${CONV_COLUMNS} FROM conversations
+          WHERE ($1::uuid IS NULL OR space_id = $1::uuid)
+            AND space_id IN (SELECT id FROM spaces WHERE user_id = $2::text)
+          ORDER BY updated_at DESC`,
+        [spaceId ?? null, userId],
       );
   return rows.map(toSummary);
 }

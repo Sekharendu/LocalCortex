@@ -81,9 +81,13 @@ services:
     build: { context: ., target: api }
     profiles: [app]
     environment:
+      # Login (worker/README.md). Unset = single-user, no login.
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      FIREBASE_API_KEY: ${FIREBASE_API_KEY:-}
+      # Answers through the LocalCortex Worker; then the two Cloudflare values below can stay empty.
+      CLOUDFLARE_PROXY_URL: ${CLOUDFLARE_PROXY_URL:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      RERANK_ENABLED: ${RERANK_ENABLED:-0}
       RAG_PROFILE: ${RAG_PROFILE:-new}
       CLOUDFLARE_GEN_TIMEOUT_MS: ${CLOUDFLARE_GEN_TIMEOUT_MS:-180000}
       OLLAMA_URL: http://ollama:11434
