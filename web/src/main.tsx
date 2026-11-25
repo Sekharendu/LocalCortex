@@ -1,8 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import { ChatProvider } from "./state/chat";
-import { DocumentsProvider } from "./state/documents";
+import { AuthGate } from "./components/AuthScreen";
+import { AuthProvider } from "./state/auth";
 // Fonts are bundled (not fetched from Google), so the app still works offline.
 import "@fontsource/ibm-plex-sans/300.css";
 import "@fontsource/ibm-plex-sans/400.css";
@@ -14,10 +13,8 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ChatProvider>
-      <DocumentsProvider>
-        <App />
-      </DocumentsProvider>
-    </ChatProvider>
+    <AuthProvider>
+      <AuthGate />
+    </AuthProvider>
   </StrictMode>,
 );

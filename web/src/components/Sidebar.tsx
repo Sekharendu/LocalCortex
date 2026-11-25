@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import * as api from "../api";
 import { getHealth } from "../api";
 import { arrangeChats, DEFAULT_VIEW, type ChatListView } from "../lib/groups";
 import { chatPath, spacePath } from "../lib/route";
+import { besideSidebar } from "../lib/besideSidebar";
 import { useChat } from "../state/chat";
 import { useDocuments } from "../state/documents";
 import type { ConversationSummary, Health, Space } from "../types";
@@ -11,14 +12,15 @@ import {
   ChevronIcon,
   CloseIcon,
   FilterIcon,
-  LibraryIcon,
   MoreIcon,
   PencilIcon,
   PlusIcon,
   SpaceIcon,
   TrashIcon,
 } from "./Icons";
-import { Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { Library, RotateCw, Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { AccountMenu } from "./AccountMenu";
+import { SidebarResizer } from "./SidebarResizer";
 import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
@@ -26,47 +28,126 @@ const HEALTH_POLL_MS = 30_000;
 
 
 
-function useHealth(): Health | "unreachable" | null {
+function useHealth() {
   const [health, setHealth] = useState<Health | "unreachable" | null>(null);
+  const [checking, setChecking] = useState(false);
+  const alive = useRef(true);
+  const check = useCallback(async () => {
+    setChecking(true);
+    try {
+      const h = await getHealth();
+      if (alive.current) setHealth(h);
+    } catch {
+      if (alive.current) setHealth("unreachable");
+    } finally {
+      if (alive.current) setChecking(false);
+    }
+  }, []);
   useEffect(() => {
-    let alive = true;
-    const check = () =>
-      getHealth().then(
-        (h) => alive && setHealth(h),
-        () => alive && setHealth("unreachable"),
-      );
+    alive.current = true;
     void check();
-    const t = setInterval(check, HEALTH_POLL_MS);
+    const t = setInterval(() => void check(), HEALTH_POLL_MS);
     return () => {
-      alive = false;
+      alive.current = false;
       clearInterval(t);
     };
-  }, []);
-  return health;
+  }, [check]);
+  return { health, checking, check };
 }
 
+const SERVICES = [
+  { key: "ollama", name: "Ollama", role: "Models" },
+  { key: "qdrant", name: "Qdrant", role: "Search index" },
+  { key: "postgres", name: "Postgres", role: "Chats" },
+] as const;
+
 // Green: everything up. Yellow: some services down. Red: API unreachable or all three down.
+// Clicking opens a list of each service with a "Check again" button. The list is
+// position: fixed so the sidebar's overflow: hidden (for its slide) can't clip it.
 function HealthStatus({ compact = false }: { compact?: boolean }) {
-  const health = useHealth();
+  const { health, checking, check } = useHealth();
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<CSSProperties>({});
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: globalThis.MouseEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    const onResize = () => setOpen(false);
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [open]);
+
   if (health === null) return null;
-  const down =
-    health === "unreachable"
-      ? ["API"]
-      : (["ollama", "qdrant", "postgres"] as const).filter((k) => !health[k]).map((k) => k[0].toUpperCase() + k.slice(1));
+  const unreachable = health === "unreachable";
+  const down = unreachable ? ["API"] : SERVICES.filter((s) => !health[s.key]).map((s) => s.name);
   const ok = down.length === 0;
-  const level = ok ? "ok" : health === "unreachable" || down.length === 3 ? "error" : "down";
+  const level = ok ? "ok" : unreachable || down.length === 3 ? "error" : "down";
   const label = ok ? "All services running" : `${down.join(", ")} unreachable`;
-  if (compact) {
-    return (
-      <span className="health health-compact" role="status" aria-label={label} title={label}>
-        <span className={`health-dot ${level}`} />
-      </span>
-    );
+
+  function toggle() {
+    if (buttonRef.current) setPos(besideSidebar(buttonRef.current, "bottom"));
+    setOpen((o) => !o);
   }
+
   return (
-    <div className="health" role="status" title={ok ? "Ollama, Qdrant and Postgres are reachable" : `Unreachable: ${down.join(", ")}`}>
-      <span className={`health-dot ${level}`} />
-      {label}
+    <div className="health-root" ref={rootRef}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className={compact ? "icon-btn health-btn-compact" : "docs-btn health-btn"}
+        aria-label={compact ? `Services: ${label}` : undefined}
+        title={compact ? label : undefined}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={toggle}
+      >
+        <span className="health-icon" aria-hidden="true">
+          <span className={`health-dot ${level}`} />
+        </span>
+        {!compact && <span className="docs-btn-label">{label}</span>}
+      </button>
+      {open && (
+        <div className="menu health-menu" role="dialog" aria-label="Service status" style={pos}>
+          <div className="health-menu-title">Services</div>
+          {unreachable ? (
+            <p className="health-menu-note">Can't reach the LocalCortex API. Is it running?</p>
+          ) : (
+            <ul className="health-list">
+              {SERVICES.map((s) => (
+                <li key={s.key} className="health-row">
+                  <span className={`health-dot ${health[s.key] ? "ok" : "error"}`} aria-hidden="true" />
+                  <span className="health-name">{s.name}</span>
+                  <span className="health-role">{s.role}</span>
+                  <span className={health[s.key] ? "health-state" : "health-state is-down"}>
+                    {health[s.key] ? "Running" : "Down"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="menu-sep" role="separator" />
+          <button type="button" className="menu-item" onClick={() => void check()} disabled={checking} autoFocus>
+            <RotateCw size={15} className={checking ? "spin" : undefined} aria-hidden="true" />
+            {checking ? "Checking…" : "Check again"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -79,13 +160,13 @@ export function FilesButton({ compact = false }: { compact?: boolean }) {
     const label = indexing ? "Files in this Space (indexing…)" : loaded ? `Files in this Space (${documents.length})` : "Files in this Space";
     return (
       <button className="icon-btn" onClick={() => setPanelOpen(true)} aria-label={label} title={label}>
-        {indexing ? <span className="spinner spinner-sm" aria-hidden="true" /> : <LibraryIcon width={18} height={18} />}
+        {indexing ? <span className="spinner spinner-sm" aria-hidden="true" /> : <Library size={18} strokeWidth={1.75} />}
       </button>
     );
   }
   return (
     <button className="docs-btn" onClick={() => setPanelOpen(true)}>
-      <LibraryIcon width={16} height={16} />
+      <Library size={16} strokeWidth={1.75} />
       <span className="docs-btn-label">Files in this Space</span>
       {indexing ? (
         <span className="docs-btn-meta">
@@ -405,19 +486,20 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
           <span className="brand-mark" aria-hidden="true" />
         </a>
         <button className="icon-btn" onClick={onToggleOpen} aria-label="Expand sidebar" title="Expand sidebar">
-          <PanelLeftOpen/>
+          <PanelLeftOpen size={18} strokeWidth={1.75} />
         </button>
         {railSpaceId && (
           <button className="icon-btn" onClick={() => onNavigate(spacePath(railSpaceId))} aria-label={`New chat in ${railSpaceName}`} title={`New chat in ${railSpaceName}`}>
-            <SquarePen size={18} />
+            <SquarePen size={18} strokeWidth={1.75} />
           </button>
         )}
         <button className="icon-btn" onClick={setDisplaySearchBox} aria-label="Search chats" title="Search chats (Ctrl+K)">
-          <Search size={18} />
+          <Search size={18} strokeWidth={1.75} />
         </button>
         <div className="rail-foot">
-          <FilesButton compact />
           <HealthStatus compact />
+          <FilesButton compact />
+          <AccountMenu compact />
         </div>
       </aside>
     );
@@ -432,10 +514,10 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
           </a>
           <div className="sidebar-head-actions">
             <button className="icon-btn" aria-label="Search chats" title="Search chats (Ctrl+K)" onClick={setDisplaySearchBox}>
-              <Search size={18} />
+              <Search size={18} strokeWidth={1.75} />
             </button>
             <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
-              <PanelLeftClose size={18} />
+              <PanelLeftClose size={18} strokeWidth={1.75} />
             </button>
             <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
               <CloseIcon />
@@ -470,9 +552,11 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
         </nav>
 
         <div className="sidebar-foot">
-          <FilesButton />
           <HealthStatus />
+          <FilesButton />
+          <AccountMenu />
         </div>
+        <SidebarResizer />
       </aside>
 
       {pendingDelete && (

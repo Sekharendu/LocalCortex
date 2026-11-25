@@ -173,3 +173,15 @@ Direction: the Documents panel opens when the user clicks Files in the Space and
 Reason: the user wants the files beside the chat while working, without a modal covering the screen, but not taking space when unused.
 
 Alternatives: always-open panel on chat screens (the original redesign plan, screen 06; dropped as taking space permanently); keep the sliding sheet with backdrop and Escape (the old behaviour).
+
+## 2026-12-15 — Firebase login on main, with an avatar menu at the bottom of the sidebar
+
+Status: requested by the user on 2026-12-15 ("Bring login to main"; menu holds "nothing other than" name/email and sign out). Branch `v2/login-avatar`.
+
+Direction:
+- **Login only** from the `v2/accounts` WIP (Firebase email/password, Google, GitHub; per-user Spaces, migration `003_users.sql`; `GET /auth/config`; token check on every other route). On when `FIREBASE_PROJECT_ID` is set, single-user as before when it isn't.
+- **Not brought over:** the Cloudflare Worker proxy and per-user neuron budget (`worker/`, `/usage`, `UsageMeter`), and the removal of the hosted Cloudflare reranker. Main keeps that reranker as `RERANK_BACKEND=cloudflare`. Both stay on `v2/accounts`.
+- **Avatar menu** (`web/src/components/AccountMenu.tsx`, replacing the plain email + "Log out" row): the provider's profile picture (initial when there is none or it fails to load) with name and email at the bottom of the open sidebar, the picture alone in the collapsed rail. Clicking opens a small menu with name, email and Sign out. The menu is `position: fixed` because the sidebar clips overflow for its open/close slide.
+- `003_users.sql` keeps its number next to `003_failed_reason.sql`: the shared local database has already applied it under that name, and migrations are tracked by file name.
+
+Alternatives: build the menu with a placeholder user on the design branch (rejected by the user in favour of real login); usage, service health or shortcuts in the menu (not wanted).

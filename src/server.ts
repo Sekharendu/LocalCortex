@@ -58,6 +58,8 @@ type backendStatus =
   | { type: "token"; text: string }
   | { type: "error"; message: string }
   | { type: "done" };
+import { authConfigFromEnv, requireAuth, runAs, firebaseVerifier, userOf } from "./auth.js";
+import { ensureUser, firstUserId } from "./userStore.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
@@ -67,8 +69,10 @@ const MAX_INGEST_BYTES = Number(process.env.MAX_INGEST_BYTES ?? 50 * 1024 * 1024
 const app: Express = express();
 const DEFAULT_COLLECTION = retrievalConfig.collection;
 
+// Login is on when FIREBASE_PROJECT_ID is set (see src/auth.ts); otherwise single-user.
+const authConfig = authConfigFromEnv();
+
 app.use(express.json());
-app.use(searchRouter);
 
 // ----- multer: write uploads to OS temp dir; auto-cleaned in the /ingest finally block
 const upload = multer({
@@ -118,16 +122,61 @@ app.get("/health", async (_req, res) => {
   });
 });
 
-// ----- POST /ingest ------------------------------------------------------------
-// Legacy route: files go to the General Space. The UI uploads to /spaces/:id/ingest.
-app.post("/ingest", upload.single("file"), (req, res, next) => {
-  getOrCreateDefaultSpace()
-    .then((space) => ingestInto(space.id, req, res))
-    .catch(async (e) => {
-      if (req.file) await unlink(req.file.path).catch(() => {});
-      next(e);
-    });
+// ----- GET /auth/config (public) -------------------------------------------------
+// What the browser needs to show the login screen. Firebase's web API key is public.
+app.get("/auth/config", (_req, res) => {
+  res.json(
+    authConfig
+      ? { enabled: true, projectId: authConfig.projectId, apiKey: authConfig.apiKey, authDomain: `${authConfig.projectId}.firebaseapp.com` }
+      : { enabled: false },
+  );
 });
+
+// ----- everything below needs a signed-in user when login is on -------------------
+if (authConfig) app.use(requireAuth(firebaseVerifier(authConfig.projectId), ensureUser));
+
+/** The signed-in user's id, or null when login is off. */
+const ownerId = (res: Response): string | null => userOf(res)?.id ?? null;
+
+/** The Space if it exists and (with login on) belongs to the caller; else null (a 404). */
+async function ownedSpace(res: Response, id: string): Promise<Space | null> {
+  const space = await getSpace(id);
+  if (!space) return null;
+  const user = userOf(res);
+  return user && space.userId !== user.id ? null : space;
+}
+
+// Search: with login on only one of the caller's own Spaces can be searched.
+app.post(
+  "/search",
+  route(async (req, res, next) => {
+    if (!authConfig) return next();
+    const spaceId = (req.body as { spaceId?: unknown } | undefined)?.spaceId;
+    if (typeof spaceId !== "string") {
+      res.status(400).json({ error: "spaceId is required when login is on" });
+      return;
+    }
+    if (!(await ownedSpace(res, spaceId))) return spaceNotFound(res, spaceId);
+    next();
+  }),
+);
+app.use(searchRouter);
+
+// ----- POST /ingest ------------------------------------------------------------
+// Legacy route: files go to the caller's General Space. The UI uploads to /spaces/:id/ingest.
+app.post(
+  "/ingest",
+  upload.single("file"),
+  route(async (req, res) => {
+    try {
+      const space = await getOrCreateDefaultSpace(ownerId(res));
+      await ingestInto(space.id, req, res);
+    } catch (e) {
+      if (req.file) await unlink(req.file.path).catch(() => {});
+      throw e;
+    }
+  }),
+);
 
 /** Ingests the uploaded file into a Space. Always removes the temp upload. */
 async function ingestInto(spaceId: string, req: Request, res: Response): Promise<void> {
@@ -180,7 +229,7 @@ interface QueryBody {
 }//declared everything as unknown so as to handle the creash gracefully when user gives an invalid input.
 // i first accept everything as it is and manually check for types. this prevents creash.
 
-app.post("/query", async (req: Request, res: Response) => {
+app.post("/query", route(async (req: Request, res: Response) => {
   const body = req.body as QueryBody;
   const question = body.question;
   if (typeof question !== "string" || question.trim().length === 0) {
@@ -190,6 +239,20 @@ app.post("/query", async (req: Request, res: Response) => {
   if (body.model !== undefined && !isModelKey(body.model)) {
     res.status(400).json({ error: `unknown model (expected one of: ${Object.keys(ANSWER_MODELS).join(", ")})` });
     return;
+  }
+
+  // With login on, a question searches one of the caller's own Spaces, never another
+  // collection (those hold shared benchmark/test data).
+  if (authConfig) {
+    if (typeof body.spaceId !== "string") {
+      res.status(400).json({ error: "spaceId is required when login is on" });
+      return;
+    }
+    if (body.collection !== undefined) {
+      res.status(400).json({ error: "collection can't be chosen when login is on" });
+      return;
+    }
+    if (!(await ownedSpace(res, body.spaceId))) return spaceNotFound(res, body.spaceId);
   }
 
   const controller = new AbortController();
@@ -265,28 +328,44 @@ app.post("/query", async (req: Request, res: Response) => {
       res.status(503).json({ error: `Failed to answer question: ${msg}` });
       return;
     }
-    if (!controller.signal.aborted) res.write(`\n\n[generation error: ${msg}]`);
+    if (!controller.signal.aborted) {
+      console.error(`[answer] /query: generation failed: ${msg}`);
+      res.write(`\n\n[generation error: ${msg}]`);
+    }
   } finally {
     res.end();
   }
-});
+}));
 
 // ----- GET /documents ----------------------------------------------------------
-app.get("/documents", async (_req, res) => {
+app.get("/documents", route(async (_req, res) => {
   // Only documents answers can use: the default collection. Benchmark (rag-large) and
   // test collections have records too, but they'd be noise in the UI. Records from before
   // `collection` existed count as default until scripts/reconcile-documents.ts fixes them.
+  // With login on, only files in the caller's own Spaces.
+  const user = userOf(res);
+  const mine = user ? new Set((await listSpaces(user.id)).map((sp) => sp.id)) : null;
   const docs = (await listDocuments()).filter(
-    (d) => (d.collection ?? retrievalConfig.collection) === retrievalConfig.collection,
+    (d) =>
+      (d.collection ?? retrievalConfig.collection) === retrievalConfig.collection &&
+      (!mine || (d.spaceId !== undefined && mine.has(d.spaceId))),
   );
   // newest first so the operator's recent ingests surface at the top
   docs.sort((a, b) => (a.ingestedAt < b.ingestedAt ? 1 : -1));
   res.json({ documents: docs });
-});
+}));
 
 // ----- DELETE /documents/:id ---------------------------------------------------
-app.delete("/documents/:id", async (req: Request, res: Response) => {
+app.delete("/documents/:id", route(async (req: Request, res: Response) => {
   const id = req.params.id;
+  // With login on, another user's file is "not found", like one that doesn't exist.
+  if (authConfig) {
+    const existing = await getDocument(id);
+    if (!existing?.spaceId || !(await ownedSpace(res, existing.spaceId))) {
+      res.status(404).json({ error: `document not found: ${id}` });
+      return;
+    }
+  }
   let record: DocumentRecord | null;
   try {
     record = await deleteDocument(id);
@@ -316,14 +395,19 @@ app.delete("/documents/:id", async (req: Request, res: Response) => {
   }
 
   res.json({ deleted: record });
-});
+}));
 
 // ----- conversations -----------------------------------------------------------
 // Express 4 doesn't forward rejected promises from async handlers to the error
 // middleware -- a thrown error (e.g. Postgres down) would leave the request hanging.
-function route(handler: (req: Request, res: Response) => Promise<void>) {
+// It also re-enters the signed-in user's context: middleware such as multer can call the
+// next handler from a callback that lost it, and generation reads the user from there.
+function route(handler: (req: Request, res: Response, next: NextFunction) => Promise<void>) {
   return (req: Request, res: Response, next: NextFunction) => {
-    handler(req, res).catch(next);
+    const run = () => handler(req, res, next).catch(next);
+    const user = userOf(res);
+    if (user) runAs(user, run);
+    else run();
   };
 }
 
@@ -350,10 +434,17 @@ function drainOrClose(res: Response): Promise<void> {
   });
 }
 
+/** The conversation if it exists and its Space is the caller's; else null (a 404). */
+async function ownedConversation(res: Response, id: string) {
+  const conversation = await getConversation(id);
+  if (!conversation) return null;
+  return (await ownedSpace(res, conversation.spaceId)) ? conversation : null;
+}
+
 app.get(
   "/conversations",
   route(async (_req, res) => {
-    res.json({ conversations: await listConversations() });
+    res.json({ conversations: await listConversations(undefined, userOf(res)?.id) });
   }),
 );
 
@@ -362,7 +453,7 @@ app.post(
   route(async (req, res) => {
     const raw = (req.body as { title?: unknown } | undefined)?.title;
     const title = typeof raw === "string" && raw.trim() ? titleFrom(raw) : DEFAULT_TITLE;
-    const space = await getOrCreateDefaultSpace();
+    const space = await getOrCreateDefaultSpace(ownerId(res));
     res.status(201).json({ conversation: await createConversation(title, space.id) });
   }),
 );
@@ -370,7 +461,7 @@ app.post(
 app.get(
   "/conversations/:id",
   route(async (req, res) => {
-    const conversation = await getConversation(req.params.id);
+    const conversation = await ownedConversation(res, req.params.id);
     if (!conversation) {
       res.status(404).json({ error: `conversation not found: ${req.params.id}` });
       return;
@@ -387,7 +478,9 @@ app.patch(
       res.status(400).json({ error: "title is required and must be a non-empty string" });
       return;
     }
-    const conversation = await renameConversation(req.params.id, titleFrom(raw));
+    const conversation = (await ownedConversation(res, req.params.id))
+      ? await renameConversation(req.params.id, titleFrom(raw))
+      : null;
     if (!conversation) {
       res.status(404).json({ error: `conversation not found: ${req.params.id}` });
       return;
@@ -399,7 +492,7 @@ app.patch(
 app.delete(
   "/conversations/:id",
   route(async (req, res) => {
-    if (!(await deleteConversation(req.params.id))) {
+    if (!(await ownedConversation(res, req.params.id)) || !(await deleteConversation(req.params.id))) {
       res.status(404).json({ error: `conversation not found: ${req.params.id}` });
       return;
     }
@@ -426,7 +519,7 @@ app.post(
     const model: ModelKey = body?.model ?? DEFAULT_MODEL;
     const controller = new AbortController();
     res.once("close", () => { if (!res.writableEnded) controller.abort(); });
-    const conversation = await getConversation(req.params.id);
+    const conversation = await ownedConversation(res, req.params.id);
     if (!conversation) {
       res.status(404).json({ error: `conversation not found: ${req.params.id}` });
       return;
@@ -575,7 +668,7 @@ function spaceNotFound(res: Response, id: string) {
 app.get(
   "/spaces",
   route(async (_req, res) => {
-    const [spaces, docs] = await Promise.all([listSpaces(), listDocuments()]);
+    const [spaces, docs] = await Promise.all([listSpaces(userOf(res)?.id), listDocuments()]);
     const docCounts = new Map<string, number>();
     for (const d of docs) {
       if (!d.spaceId || (d.collection ?? DEFAULT_COLLECTION) !== DEFAULT_COLLECTION) continue;
@@ -593,14 +686,14 @@ app.post(
       res.status(400).json({ error: "name is required and must be a non-empty string" });
       return;
     }
-    res.status(201).json({ space: { ...(await createSpace(name)), chatCount: 0, documentCount: 0 } });
+    res.status(201).json({ space: { ...(await createSpace(name, ownerId(res))), chatCount: 0, documentCount: 0 } });
   }),
 );
 
 app.get(
   "/spaces/:id",
   route(async (req, res) => {
-    const space = await getSpace(req.params.id);
+    const space = await ownedSpace(res, req.params.id);
     if (!space) return spaceNotFound(res, req.params.id);
     res.json({ space: await withCounts(space) });
   }),
@@ -614,7 +707,7 @@ app.patch(
       res.status(400).json({ error: "name is required and must be a non-empty string" });
       return;
     }
-    const space = await renameSpace(req.params.id, name);
+    const space = (await ownedSpace(res, req.params.id)) ? await renameSpace(req.params.id, name) : null;
     if (!space) return spaceNotFound(res, req.params.id);
     res.json({ space: await withCounts(space) });
   }),
@@ -626,7 +719,7 @@ app.delete(
   "/spaces/:id",
   route(async (req, res) => {
     const id = req.params.id;
-    const space = await getSpace(id);
+    const space = await ownedSpace(res, id);
     if (!space) return spaceNotFound(res, id);
     const chats = await countChats(id);
     let removed: DocumentRecord[] = [];
@@ -658,7 +751,7 @@ app.delete(
 app.get(
   "/spaces/:id/conversations",
   route(async (req, res) => {
-    if (!(await getSpace(req.params.id))) return spaceNotFound(res, req.params.id);
+    if (!(await ownedSpace(res, req.params.id))) return spaceNotFound(res, req.params.id);
     res.json({ conversations: await listConversations(req.params.id) });
   }),
 );
@@ -666,7 +759,7 @@ app.get(
 app.post(
   "/spaces/:id/conversations",
   route(async (req, res) => {
-    const space = await getSpace(req.params.id);
+    const space = await ownedSpace(res, req.params.id);
     if (!space) return spaceNotFound(res, req.params.id);
     const raw = (req.body as { title?: unknown } | undefined)?.title;
     const title = typeof raw === "string" && raw.trim() ? titleFrom(raw) : DEFAULT_TITLE;
@@ -677,7 +770,7 @@ app.post(
 app.get(
   "/spaces/:id/documents",
   route(async (req, res) => {
-    if (!(await getSpace(req.params.id))) return spaceNotFound(res, req.params.id);
+    if (!(await ownedSpace(res, req.params.id))) return spaceNotFound(res, req.params.id);
     res.json({ documents: await spaceDocuments(req.params.id) });
   }),
 );
@@ -686,7 +779,7 @@ app.post(
   "/spaces/:id/ingest",
   upload.single("file"),
   route(async (req, res) => {
-    if (!(await getSpace(req.params.id))) {
+    if (!(await ownedSpace(res, req.params.id))) {
       if (req.file) await unlink(req.file.path).catch(() => {});
       return spaceNotFound(res, req.params.id);
     }
@@ -749,7 +842,7 @@ async function assignPreSpaceData(): Promise<void> {
   await ensureSpaceIndex(collection);
   const unscopedRecords = records.filter(isUnscoped).length;
   if (!unscopedRecords && !points) return;
-  const general = await getOrCreateDefaultSpace();
+  const general = await getOrCreateDefaultSpace(authConfig ? await firstUserId() : null);
   const moved = await assignUnscopedPoints(collection, general.id);
   await updateDocuments((d) => (isUnscoped(d) ? { ...d, spaceId: general.id } : null));
   // eslint-disable-next-line no-console
@@ -758,7 +851,7 @@ async function assignPreSpaceData(): Promise<void> {
 
 app.listen(PORT, () => {
   // eslint-disable-next-line no-console
-  console.log(`local-rag API listening on http://localhost:${PORT}`);
+  console.log(`local-rag API listening on http://localhost:${PORT}${authConfig ? " (login on)" : ""}`);
   assignPreSpaceData().catch((e) => {
     // eslint-disable-next-line no-console
     console.error("[spaces] could not assign files from before Spaces (retried on next start):", e);
