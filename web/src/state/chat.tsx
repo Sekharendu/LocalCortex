@@ -5,6 +5,9 @@ import { createAnswerReveal } from "../lib/answerReveal";
 import { splitErrorFooter, streamingAnswerText } from "../lib/format";
 import type { AnswerModel, Citation, Conversation, ConversationSummary, Message, Space } from "../types";
 
+/** Fired on window when an answer stream ends (finished, stopped or failed). */
+export const ANSWER_FINISHED_EVENT = "localcortex:answer-finished";
+
 export type LoadState = "loading" | "ready" | "notfound" | "error";
 type StreamPhase = "receiving" | "revealing" | "finishing";
 
@@ -282,6 +285,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           streamRef.current = null;
           setStream(null);
           void refreshChats();
+          // The usage meter (UsageMeter.tsx) refreshes: this answer has used part of the budget.
+          window.dispatchEvent(new Event(ANSWER_FINISHED_EVENT));
         }
       }
     },

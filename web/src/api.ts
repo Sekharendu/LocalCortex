@@ -25,8 +25,44 @@ async function errorFrom(res: Response): Promise<ApiError> {
   return new ApiError(res.status, `${res.status} ${res.statusText}`);
 }
 
+// ----- login ---------------------------------------------------------------------
+// With login on, every call carries the signed-in user's access token. The auth state
+// (state/auth.tsx) registers where to get it and what to do when the server says the
+// session is no longer valid.
+type TokenProvider = () => Promise<string | null>;
+let tokenProvider: TokenProvider = async () => null;
+let onUnauthorized: () => void = () => {};
+
+export function setAuthHandlers(handlers: { token: TokenProvider; unauthorized: () => void }): void {
+  tokenProvider = handlers.token;
+  onUnauthorized = handlers.unauthorized;
+}
+
+/** fetch for API paths: adds the access token, and reports a 401 to the auth state. */
+async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const token = await tokenProvider();
+  const headers = new Headers(init.headers);
+  if (token) headers.set("authorization", `Bearer ${token}`);
+  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  if (res.status === 401) onUnauthorized();
+  return res;
+}
+
+export interface AuthConfig {
+  enabled: boolean;
+  projectId?: string;
+  apiKey?: string;
+  authDomain?: string;
+}
+
+export async function getAuthConfig(): Promise<AuthConfig> {
+  const res = await fetch(`${BASE}/auth/config`);
+  if (!res.ok) throw await errorFrom(res);
+  return (await res.json()) as AuthConfig;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await apiFetch(path, {
     ...init,
     headers: init?.body ? { "content-type": "application/json", ...init.headers } : init?.headers,
   });
@@ -78,7 +114,7 @@ export interface MessageStream {
  * answer server-side too (the server cancels generation when the connection drops).
  */
 export async function sendMessage(id: string, content: string, model: string, signal: AbortSignal): Promise<MessageStream> {
-  const res = await fetch(`${BASE}/conversations/${encodeURIComponent(id)}/messages`, {
+  const res = await apiFetch(`/conversations/${encodeURIComponent(id)}/messages`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ content, model }),
@@ -122,7 +158,7 @@ export async function listDocuments(spaceId: string): Promise<DocumentRecord[]> 
 export async function uploadDocument(spaceId: string, file: File): Promise<{ documentId: string; chunkCount: number }> {
   const form = new FormData();
   form.append("file", file);
-  const res = await fetch(`${BASE}/spaces/${encodeURIComponent(spaceId)}/ingest`, { method: "POST", body: form });
+  const res = await apiFetch(`/spaces/${encodeURIComponent(spaceId)}/ingest`, { method: "POST", body: form });
   if (!res.ok) throw await errorFrom(res);
   return (await res.json()) as { documentId: string; chunkCount: number };
 }
@@ -133,6 +169,28 @@ export async function deleteDocument(id: string): Promise<void> {
 
 export async function listModels(): Promise<{ models: AnswerModel[]; default: string }> {
   return request<{ models: AnswerModel[]; default: string }>("/models");
+}
+
+/** The signed-in user's neuron budget over a rolling 24 hours (kept by the answer proxy). */
+export type Usage =
+  | { enabled: false }
+  | {
+      enabled: true;
+      limit: number;
+      used: number;
+      remaining: number;
+      windowHours: number;
+      /** When the oldest call in the window drops out (ISO), or null with nothing used. */
+      nextFreeAt: string | null;
+      /** When everything used so far has dropped out (ISO), or null. */
+      clearAt: string | null;
+      calls: number;
+      /** Neurons per answer model name. */
+      byModel: Record<string, number>;
+    };
+
+export async function getUsage(): Promise<Usage> {
+  return request<Usage>("/usage");
 }
 
 export async function listSpaces(): Promise<Space[]> {

@@ -1,7 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { citationLabel, splitErrorFooter } from "../lib/format";
+import { citationLabel, friendlyError, splitErrorFooter } from "../lib/format";
 import type { ActiveStream } from "../state/chat";
 import type { Citation, Message } from "../types";
 import { AlertIcon, CheckIcon, CopyIcon, FileIcon, RetryIcon } from "./Icons";
@@ -59,7 +59,7 @@ function ErrorLine({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
     <div className="error-line" role="alert">
       <AlertIcon width={16} height={16} />
-      <span>{text}</span>
+      <span>{friendlyError(text)}</span>
       {onRetry && (
         <button className="link-btn" onClick={onRetry}>
           <RetryIcon width={14} height={14} /> Retry

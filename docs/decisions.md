@@ -143,3 +143,82 @@ Reason: in the 100-question comparison (`eval/model-swap-20261122/REPORT.md`), G
 Alternatives: one collection per Space (rejected: more collections to manage, and a Space's sparse-term statistics would live apart); Postgres document table (deferred: the evaluation scripts would need porting); a single fixed model (rejected by the user).
 
 Known limit: hybrid search counts keyword rarity (IDF) over the whole collection, not per Space. The rank-based fusion (dense weighted 2:1) and the dense-only relevance check limit the effect.
+
+## 2026-11-25 — User accounts: Supabase login + a Cloudflare Worker that holds the answer key
+
+Status: direction chosen by the user ("A. along with supabase login feature"); details approved ("Approve, build it") on 2026-11-25. **The login part is superseded by the Firebase entry below**; the Worker, local API and per-user data parts stand. Branch `v2/accounts`, implemented, not committed. Setup: `worker/README.md`.
+
+Context: LocalCortex keeps running on each user's own computer; it is not hosted. Anything in a local `.env` is readable by that user, so the Cloudflare API token must not ship with the app.
+
+Direction:
+- **Login: Supabase Auth.** Email + password signup/login in the app (Google sign-in can be switched on later in the Supabase dashboard without code changes beyond a button). The app ships only the Supabase project URL and the publishable/anon key, which are public by design. The Supabase service-role key is never used by the app.
+- **Answers go through a small Cloudflare Worker (`worker/`).** It keeps the Cloudflare API token as a Worker secret (`wrangler secret put`), checks the caller's Supabase access token (signature via Supabase's public JWKS, expiry, issuer), allows only the three answer models, caps `max_tokens`, enforces a per-user daily request limit (Workers KV, approximate), then forwards the request unchanged to the Workers AI REST API and streams the reply back. It mirrors the `/ai/run/<model>` path and response format, so the local API only swaps base URL and bearer token (`CLOUDFLARE_PROXY_URL`). With the proxy set, no Cloudflare credentials are needed locally.
+- **Local API:** when `SUPABASE_URL` is set, every route except `/health` and `/auth/config` needs `Authorization: Bearer <Supabase access token>`, verified locally against the JWKS. The token is kept in per-request context (AsyncLocalStorage) so the generation code forwards it to the Worker without changing function signatures. When `SUPABASE_URL` is unset the app runs single-user as today (development and evaluation scripts).
+- **Local data per user:** migration `003_users.sql` adds `users` (Supabase user id, email, first/last seen) and a nullable `spaces.user_id`. Chats and files follow their Space. Space, chat and document routes only see the signed-in user's Spaces; other users' ids return 404. The first user to sign in on a machine takes over Spaces created before accounts.
+- **Limits (Worker vars):** *(superseded 2026-11-26 by the rolling 24-hour neuron budget below)* `DAILY_LIMIT` = 300 Worker calls per user per UTC day (one question can use several calls: follow-up rewrite, answer, summary steps), `MAX_OUTPUT_TOKENS` = 1024. Over the limit the Worker returns 429 and the app says "daily answer limit reached".
+- **MCP server:** single-user only. With login on it has no access token to send and no Space to search, so it is not supported in that mode yet.
+- **Counting users:** Supabase's `auth.users` (dashboard, or `SELECT count(*) FROM auth.users`) is the one place that sees every install; the Worker can log usage per user.
+
+Reason: keeps the Cloudflare token off users' machines, lets one account be cut off or limited, and avoids writing password reset, email verification and OAuth by hand.
+
+Alternatives: self-hosted email/password in the local API (rejected: no central user count, Cloudflare token problem unsolved); each user brings their own Cloudflare token (rejected: hard first step for users); hosting the whole app (rejected: the app stays local); Workers AI binding instead of REST forwarding (deferred: different response envelope, would need parser changes).
+
+Not included: deploying the Worker and creating the Supabase project (the user does these with their own accounts), password reset UI, rate limiting of login attempts beyond Supabase's own.
+
+## 2026-11-25 — Login: Firebase Authentication instead of Supabase
+
+Status: decided by the user on 2026-11-25 ("i am switching to firebase"). Supersedes the login part of the entry above. Branch `v2/accounts`, implemented, not committed. Setup: `worker/README.md`.
+
+Reason: the user's Supabase account is at the free plan's limit of two projects, and neither existing project can be paused to free a slot.
+
+Direction:
+- The browser uses the Firebase web SDK (`firebase`, email + password; `web/src/state/auth.tsx`). Firebase signs a new user in straight away (no confirmation email yet).
+- The local API and the Worker verify Firebase ID tokens against Google's public keys (`https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com`, RS256), issuer `https://securetoken.google.com/<project id>`, audience `<project id>`.
+- Settings: `FIREBASE_PROJECT_ID` (login on when set) and `FIREBASE_API_KEY` (Firebase's web API key, public by design); Worker var `FIREBASE_PROJECT_ID`. `GET /auth/config` returns `{ enabled, projectId, apiKey, authDomain }`.
+- User ids are Firebase uids (opaque strings of up to 128 characters, not uuids), so `users.id` and `spaces.user_id` in migration 003 are `text` (the migration had not been applied anywhere).
+- Users are counted in the Firebase console (Authentication → Users).
+- Google and GitHub sign-in were added on the same day at the user's request ("theres no sign of login via google/github"): "Continue with Google / GitHub" buttons using `signInWithPopup`. They produce the same Firebase ID token, so the API and Worker are unchanged; each provider is switched on in the Firebase console (GitHub also needs a GitHub OAuth app). One sign-in method per email (Firebase's default).
+
+Alternatives: Clerk (rejected: production instances need your own domain); Auth0 (workable, more setup for the same result); a new Supabase account (rejected: works around the free limit rather than fitting it); login built by hand in the local API (rejected, as in the entry above).
+
+## 2026-11-25 — Remove the hosted Cloudflare reranker
+
+Status: decided by the user on 2026-11-25 ("for the cloud reranker, remove that part of the code"). Branch `v2/accounts`, not committed. Supersedes RERANK-1 (2026-11-02).
+
+Direction: delete the optional Cloudflare `@cf/baai/bge-reranker-base` reranker (`src/retrieval/reranker.ts`, `RERANK_ENABLED`, `rerankConfig`, `RerankingError`, its tests and README section). It was off by default, measured worse than the local reranker (−8 points and request failures, 2026-11-17 entry), and with accounts it would have been the one remaining path that needs a Cloudflare token on users' machines. The generic `RetrievedChunk.rerankScore` field and its use in context assembly stay, for the local reranker.
+
+Alternatives: route it through the accounts Worker (rejected: unused, worse than local, and more Worker surface and per-user quota use); keep it off by default (rejected: dead code that still read local Cloudflare credentials).
+
+Note: the local reranker lives on `v2/local-reranker`, which still contains the Cloudflare backend (`RERANK_BACKEND=cloudflare`); merging the two branches needs that backend dropped there too.
+
+## 2026-11-26 — Per-user neuron budget over a rolling 24 hours, with a usage meter
+
+Status: requested by the user on 2026-11-26 ("tracks the neurons consumed and left, there will only be the rolling period 24 hr limit for every user ... planning for 25 users"). Branch `v2/accounts`, implemented, not committed, Worker not yet redeployed. Supersedes the `DAILY_LIMIT` line in the Supabase entry above.
+
+Direction:
+- **Budget in neurons, not calls.** Each user may spend `USER_NEURON_LIMIT` (Worker var, default 400) neurons in any 24-hour window. 400 = Cloudflare's 10,000 free neurons a day / 25 planned users. Costs use Cloudflare's published per-model rates (`NEURON_RATES` in `worker/src/usage.ts`), from the `usage` frame Workers AI sends at the end of every stream.
+- **Rolling window.** A call stops counting exactly 24 hours after it was made; there is no midnight reset. The meter shows when the oldest call frees up (`nextFreeAt`) and when everything has (`clearAt`).
+- **One Durable Object per user (`UserUsage`, SQLite-backed).** Before forwarding, the Worker reserves the call's estimated cost (input bytes / 3 + `max_tokens`); after the stream it settles the reservation to the real cost (`ctx.waitUntil`); a call Workers AI refuses, or that can't reach it, is cancelled and costs nothing. A Durable Object handles one request at a time and its SQL is synchronous, so check-and-reserve can't race between a user's parallel requests. A call is refused once `used >= limit`, so the last allowed call can overshoot by its own cost. If the ledger can't be reached the Worker fails closed (503).
+- **Over the limit:** the Worker returns 429 `{ error: "usage limit reached", usage }` with `Retry-After`; the local API tells it apart from Workers AI being busy, and the app says when the limit frees up.
+- **Meter:** Worker `GET /usage` (the user's own token) → local `GET /usage` (model ids mapped to answer-model names) → a "Usage" bar in the sidebar footer that opens a popover: % used, neurons used and left, when the oldest use frees up, per-model breakdown. Refreshed on load, after each answer, when opened and every 5 minutes. Hidden when answers don't go through the proxy.
+- `MAX_OUTPUT_TOKENS` stays 1024.
+
+Reason: a call count says nothing about cost (a summary step and a long answer differ several-fold), and the free allowance is counted in neurons. A rolling window spreads use instead of letting everyone hit the limit right after midnight UTC.
+
+Alternatives: Workers KV counter (rejected: eventually consistent, so parallel requests can both pass the check; it was the previous approximate daily limit); per-call count per UTC day (rejected: not tied to neurons, and everyone's limit resets at the same moment); one shared budget (rejected: one heavy user could use everyone's allowance); counting in the local API (rejected: it runs on users' own machines, so it can't be trusted).
+
+Note: while the full evaluation run uses about 5,000 neurons a day on the same Cloudflare account (about 13 more days from 2026-11-26), 25 users × 400 plus the run can exceed the 10,000 free neurons; lower `USER_NEURON_LIMIT` for that period if real users arrive before it ends.
+
+## 2026-11-26 — Name the account's used-up free allocation instead of "busy"
+
+Status: requested by the user on 2026-11-26 after an RCA of repeated "The answer failed partway through." errors. Branch `v2/accounts`, implemented, not committed, Worker not yet redeployed.
+
+Cause found: Workers AI answered 429 with error code 4006 (the account's 10,000 free neurons used up). The full evaluation run and earlier eval runs share the account, and the allocation frees up over about 24 hours rather than at midnight UTC (on 2026-11-24 calls were refused all morning with nothing spent that UTC day), so the run's 5,000-per-UTC-day cap does not leave room for users. The Worker hid the reason, the API said "Cloudflare is busy; try again shortly", and because the failure came after the stream headers the chat showed "failed partway through" with an empty answer.
+
+Direction:
+- The Worker reads up to 4 KB of a Workers AI 429 body, only to check for code 4006, and returns 429 `{ error: "cloudflare daily allocation used up" }`. Cloudflare's body is still never passed on.
+- The local API recognises that error (and code 4006 directly in a direct-Cloudflare setup) and says the free answer allowance is used up for everyone, resuming within 24 hours.
+- A conversation answer that fails before its first token is saved like a pre-stream failure (error text as content, no citations), so the chat shows the reason; the web app shows plain sentences for the allowance, the user's own limit and busy.
+
+Alternatives: pass Cloudflare's error text through (rejected: it names the account); retry automatically (rejected: the allowance takes hours to free up). Still open: keeping the evaluation run's spend from using the users' share (pause it, cap it over a rolling 24 hours, or a separate account), and an account-wide budget guard in the Worker.
+

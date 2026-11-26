@@ -2,6 +2,7 @@ import { answerConfig } from "../config.js";
 import { C_SYSTEM_PROMPT } from "./promptVariants.js";
 import { GenerationError } from "../errors.js";
 import { answerModel, DEFAULT_MODEL, type ModelKey } from "./models.js";
+import { currentUser } from "../auth.js";
 export { PARTIAL_ANSWER_SYSTEM_PROMPT } from "./promptVariants.js";
 
 /** Cloudflare id of the default answer model. */
@@ -119,16 +120,110 @@ function completion(value: unknown): Completion {
   return envelope;
 }
 
+/**
+ * Where answer requests go. With CLOUDFLARE_PROXY_URL set they go to the LocalCortex
+ * Worker (worker/), which holds the Cloudflare token itself and is called with the
+ * signed-in user's Firebase ID token; this install then needs no Cloudflare secret.
+ * Otherwise straight to Cloudflare with the token from .env (single-user setups).
+ */
+function endpoint(modelId: string): { url: string; token: string; proxied: boolean } {
+  const proxy = proxyBase();
+  if (proxy) {
+    const token = currentUser()?.accessToken;
+    if (!token) throw new GenerationError("Answering through the LocalCortex proxy needs a signed-in user");
+    return { url: `${proxy}/ai/run/${modelId}`, token, proxied: true };
+  }
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!accountId || !token) {
+    throw new GenerationError(
+      "Cloudflare generation requires CLOUDFLARE_PROXY_URL, or CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, on the backend",
+    );
+  }
+  if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new GenerationError("CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal account ID");
+  return { url: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${modelId}`, token, proxied: false };
+}
+
+/** The LocalCortex proxy's base URL from CLOUDFLARE_PROXY_URL, validated; null when unset. */
+export function proxyBase(): string | null {
+  const proxy = process.env.CLOUDFLARE_PROXY_URL?.trim().replace(/\/+$/, "");
+  if (!proxy) return null;
+  let base: URL;
+  try { base = new URL(proxy); } catch { throw new GenerationError("CLOUDFLARE_PROXY_URL is not a valid URL"); }
+  const local = base.hostname === "localhost" || base.hostname === "127.0.0.1";
+  if (base.protocol !== "https:" && !(local && base.protocol === "http:")) {
+    throw new GenerationError("CLOUDFLARE_PROXY_URL must use https (http only for localhost)");
+  }
+  return proxy;
+}
+
+type RefusalKind = "limit" | "allocation" | null;
+
+function failureHint(status: number, proxied: boolean, kind: RefusalKind = null): string {
+  if (kind === "allocation") return " (today's free Cloudflare answer allowance is used up for everyone; answers resume once it frees up, within 24 hours)";
+  if (!proxied) return status === 401 || status === 403 ? " (check backend credentials and Workers AI permissions)" : "";
+  if (status === 401) return " (sign in again)";
+  if (kind === "limit") return " (your 24-hour usage limit is used up; Usage in the sidebar shows when it frees up)";
+  if (status === 429) return " (Cloudflare is busy; try again shortly)";
+  return "";
+}
+
+/**
+ * Why a 429 was refused: the user's own budget (our Worker's `usage limit reached`), the account's
+ * free daily allocation (the Worker's `cloudflare daily allocation used up`, or Cloudflare's error
+ * code 4006 directly), or neither. Reads at most 4 KB, looks only at the error fields, never echoes.
+ */
+async function refusalKind(response: Response, proxied: boolean): Promise<RefusalKind> {
+  try {
+    const body = JSON.parse((await response.text()).slice(0, 4096)) as {
+      error?: unknown;
+      errors?: { code?: unknown; message?: unknown }[];
+    };
+    if (proxied) {
+      if (body.error === "usage limit reached") return "limit";
+      if (body.error === "cloudflare daily allocation used up") return "allocation";
+      return null;
+    }
+    const usedUp = (body.errors ?? []).some(
+      (e) => e?.code === 4006 || (typeof e?.message === "string" && /daily free allocation/i.test(e.message)),
+    );
+    return usedUp ? "allocation" : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The signed-in user's neuron budget from the proxy (GET /usage), or null when answers don't go
+ * through the proxy. Throws GenerationError if the proxy can't be reached or refuses.
+ */
+export async function fetchProxyUsage(token: string, timeoutMs = 10_000): Promise<Record<string, unknown> | null> {
+  const proxy = proxyBase();
+  if (!proxy) return null;
+  let response: Response;
+  try {
+    response = await fetch(`${proxy}/usage`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    throw new GenerationError("LocalCortex proxy unreachable");
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status, true)}`);
+  }
+  try {
+    return (await response.json()) as Record<string, unknown>;
+  } catch {
+    throw new GenerationError("LocalCortex proxy sent an unreadable usage reply");
+  }
+}
+
 /** Per-call ownership: timeout covers headers AND body; callers always dispose. */
 function request(prompt: string, stream: boolean, opts: GenerateOptions) {
   opts.signal?.throwIfAborted();
   if (!prompt.trim()) throw new GenerationError("Generation requires a non-empty prompt");
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
-  if (!accountId || !token) {
-    throw new GenerationError("Cloudflare generation requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN on the backend");
-  }
-  if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new GenerationError("CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal account ID");
+  // Resolved now, while the caller's request context (the signed-in user) is current.
+  const model = answerModel(opts.model);
+  const target = endpoint(model.id);
   const timeoutMs = opts.timeoutMs ?? GEN_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new GenerationError("Cloudflare generation timeout must be positive");
   if (opts.maxTokens !== undefined && (!Number.isInteger(opts.maxTokens) || opts.maxTokens < 1)) {
@@ -143,10 +238,9 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
     dispose() { clearTimeout(timer); controller.abort(); },
     async fetch() {
       // Messages API: Cloudflare applies each model's own chat template.
-      const model = answerModel(opts.model);
-      const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model.id}`, {
+      const response = await fetch(target.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
         body: JSON.stringify({
           messages: [
             { role: "system", content: opts.system ?? RAG_SYSTEM_PROMPT },
@@ -161,9 +255,10 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
       });
       if (!response.ok) {
         // Do not echo provider bodies: they may contain sensitive request data.
-        await response.body?.cancel().catch(() => {});
-        const hint = response.status === 401 || response.status === 403 ? " (check backend credentials and Workers AI permissions)" : "";
-        throw new GenerationError(`Cloudflare generation returned HTTP ${response.status}${hint}`);
+        const kind = response.status === 429 ? await refusalKind(response, target.proxied) : null;
+        if (response.status !== 429) await response.body?.cancel().catch(() => {});
+        const via = target.proxied ? "LocalCortex proxy" : "Cloudflare generation";
+        throw new GenerationError(`${via} returned HTTP ${response.status}${failureHint(response.status, target.proxied, kind)}`);
       }
       return response;
     },
