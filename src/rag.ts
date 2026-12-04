@@ -5,9 +5,7 @@ import { PARTIAL_ANSWER_SYSTEM_PROMPT, C_SYSTEM_PROMPT, type PromptVariant } fro
 import { rewriteFollowUp } from "./generation/rewrite.js";
 import { countTokens } from "./generation/tokens.js";
 import { assembleContext } from "./retrieval/context.js";
-import { contextConfig, retrievalConfig, rewriteConfig, rerankConfig, answerSettings, answerConfig, type AnswerProfile } from "./config.js";
-import { rerank } from "./retrieval/reranker.js";
-import { expandAcronyms } from "./retrieval/acronyms.js";
+import { contextConfig, retrievalConfig, rewriteConfig, answerSettings, answerConfig, type AnswerProfile } from "./config.js";
 import type { Citation } from "./types.js";
 import { resolveDocumentScope, scopeQuestion, type DocumentScope } from "./retrieval/documentScope.js";
 import type { ModelKey } from "./generation/models.js";
@@ -35,7 +33,7 @@ export interface AskOptions extends Omit<RetrieveOptions, "previousQuestion"> {
   answerProfile?: AnswerProfile;
   /** Evaluation may pin temperature without changing the provider default. */
   temperature?: number;
-  /** Cancels rewriting, reranking and generation, e.g. when the user presses Stop. */
+  /** Cancels rewriting and generation, e.g. when the user presses Stop. */
   signal?: AbortSignal;
   /** Answer model key (src/generation/models.ts); the default model when omitted. */
   model?: ModelKey;
@@ -102,8 +100,6 @@ export async function retrieveForQuestion(
     retrieveOptions.spaceId,
   );
   retrieveOptions.documentScope = documentScope;
-  const finalTopK = retrieveOptions.topK ?? retrievalConfig.topK;
-  if (rerankConfig.enabled) retrieveOptions.topK = rerankConfig.candidateLimit;
   signal?.throwIfAborted();
   let chunks: RetrievedChunk[];
   let searchQuestion: string | undefined;
@@ -122,15 +118,6 @@ export async function retrieveForQuestion(
       : await retrieve(question, { ...retrieveOptions, previousQuestion });
   }
   signal?.throwIfAborted();
-  if (rerankConfig.enabled && chunks.length > 0) {
-    const rerankQuestion = searchQuestion
-      ? expandAcronyms(searchQuestion)
-      : previousQuestion?.trim()
-        ? `${expandAcronyms(previousQuestion)}\n${expandAcronyms(question)}`
-        : expandAcronyms(question);
-    chunks = await rerank(rerankQuestion, chunks, finalTopK, signal);
-    signal?.throwIfAborted();
-  }
   // The model still sees the user's own words plus the history. It reads the assembled
   // passages (whole small documents, or hits plus neighbours); citations still come from
   // the chunks retrieval returned.
