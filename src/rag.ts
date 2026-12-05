@@ -7,6 +7,7 @@ import { countTokens } from "./generation/tokens.js";
 import { assembleContext } from "./retrieval/context.js";
 import { contextConfig, retrievalConfig, rewriteConfig, rerankConfig, answerSettings, answerConfig, type AnswerProfile } from "./config.js";
 import { rerank } from "./retrieval/reranker.js";
+import { rerankLocal } from "./retrieval/localReranker.js";
 import { expandAcronyms } from "./retrieval/acronyms.js";
 import type { Citation } from "./types.js";
 import { resolveDocumentScope, scopeQuestion, type DocumentScope } from "./retrieval/documentScope.js";
@@ -93,6 +94,7 @@ export async function retrieveForQuestion(
   const { history = [], signal, answerProfile, temperature: _temperature, promptVariant: requestedVariant, model: _model, ...retrieveOptions } = options;
   const settings = answerSettings(answerProfile);
   const promptVariant = requestedVariant ?? settings.promptVariant;
+  const requestedTopK = retrieveOptions.topK;
   retrieveOptions.topK ??= settings.topK;
   signal?.throwIfAborted();
   const previousQuestion = [...history].reverse().find((m) => m.role === "user")?.content;
@@ -102,8 +104,13 @@ export async function retrieveForQuestion(
     retrieveOptions.spaceId,
   );
   retrieveOptions.documentScope = documentScope;
-  const finalTopK = retrieveOptions.topK ?? retrievalConfig.topK;
-  if (rerankConfig.enabled) retrieveOptions.topK = rerankConfig.candidateLimit;
+  const rerankBackend = rerankConfig.enabled ? rerankConfig.backend : "off";
+  // Local reranking: search top 20 -> blend -> top 10 (unless the caller asked for a k).
+  const finalTopK = rerankBackend === "local"
+    ? requestedTopK ?? rerankConfig.finalTopK
+    : retrieveOptions.topK ?? retrievalConfig.topK;
+  if (rerankBackend === "local") retrieveOptions.topK = Math.max(rerankConfig.candidateLimit, finalTopK);
+  else if (rerankBackend === "cloudflare") retrieveOptions.topK = 50;
   signal?.throwIfAborted();
   let chunks: RetrievedChunk[];
   let searchQuestion: string | undefined;
@@ -122,13 +129,16 @@ export async function retrieveForQuestion(
       : await retrieve(question, { ...retrieveOptions, previousQuestion });
   }
   signal?.throwIfAborted();
-  if (rerankConfig.enabled && chunks.length > 0) {
+  if (rerankBackend !== "off" && chunks.length > 0) {
     const rerankQuestion = searchQuestion
       ? expandAcronyms(searchQuestion)
       : previousQuestion?.trim()
         ? `${expandAcronyms(previousQuestion)}\n${expandAcronyms(question)}`
         : expandAcronyms(question);
-    chunks = await rerank(rerankQuestion, chunks, finalTopK, signal);
+    // Local failures keep the search order (logged); the hosted reranker's errors propagate.
+    chunks = rerankBackend === "local"
+      ? await rerankLocal(rerankQuestion, chunks, finalTopK, signal)
+      : await rerank(rerankQuestion, chunks, finalTopK, signal);
     signal?.throwIfAborted();
   }
   // The model still sees the user's own words plus the history. It reads the assembled

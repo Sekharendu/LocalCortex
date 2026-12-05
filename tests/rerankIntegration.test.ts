@@ -14,14 +14,14 @@ import { rerankConfig, contextConfig, rewriteConfig } from "../src/config.js";
 import { RerankingError } from "../src/errors.js";
 const scope = { status: "resolved", documentIds: ["only"] };
 const chunks = [{ text: "unchanged text", source: "only.pdf", page: 2, score: .67, documentId: "only", chunkIndex: 3 }];
-const defaults = { enabled: rerankConfig.enabled, expand: contextConfig.expand, rewrite: rewriteConfig.enabled };
+const defaults = { backend: rerankConfig.backend, enabled: rerankConfig.enabled, expand: contextConfig.expand, rewrite: rewriteConfig.enabled };
 beforeEach(() => {
-  vi.clearAllMocks(); rerankConfig.enabled = true; contextConfig.expand = false; rewriteConfig.enabled = true;
+  vi.clearAllMocks(); rerankConfig.enabled = true; rerankConfig.backend = "cloudflare"; contextConfig.expand = false; rewriteConfig.enabled = true;
   mock.scope.mockResolvedValue(scope); mock.retrieve.mockResolvedValue(chunks); mock.rewrite.mockResolvedValue(null);
   mock.rerank.mockImplementation(async (_q, cs) => cs.map((c: object) => ({ ...c, rerankScore: .9 })));
   mock.assemble.mockImplementation(async cs => cs); mock.generate.mockResolvedValue("answer");
 });
-afterEach(() => { rerankConfig.enabled = defaults.enabled; contextConfig.expand = defaults.expand; rewriteConfig.enabled = defaults.rewrite; });
+afterEach(() => { rerankConfig.backend = defaults.backend; rerankConfig.enabled = defaults.enabled; contextConfig.expand = defaults.expand; rewriteConfig.enabled = defaults.rewrite; });
 
 test("off preserves retrieval options, chunks identity, prompt, citations and zero rerank calls", async () => {
   rerankConfig.enabled = false;
