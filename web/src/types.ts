@@ -18,6 +18,7 @@ export interface Message {
   /** Answer model key for assistant messages; null for questions and older answers. */
   model: string | null;
   createdAt: string;
+  failedReason: string | null;
 }
 
 export interface ConversationSummary {

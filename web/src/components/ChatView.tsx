@@ -130,11 +130,12 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
     <>
       <div className="thread" ref={scrollRef} onScroll={onScroll}>
         <div className="thread-inner">
-          {messages.map((m) => (
+          {messages.map((m, i) => (
             <MessageView
               key={m.id}
               message={m}
               onRetry={!live && !failure && m === last && m.status === "error" ? () => retry(id, model) : undefined}
+              prevMessage={i>=1?messages[i-1]:undefined}
             />
           ))}
           {live && <LiveAnswer stream={live} />}

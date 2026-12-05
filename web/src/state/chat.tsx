@@ -81,6 +81,7 @@ function localMessage(role: Message["role"], content: string, extra: Partial<Mes
     citations: null,
     status: null,
     model: null,
+    failedReason: null,
     createdAt: new Date().toISOString(),
     ...extra,
   };

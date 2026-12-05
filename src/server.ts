@@ -449,6 +449,7 @@ app.post(
       }
       const msg = e instanceof Error ? e.message : String(e);
       await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg });
+      console.error(`[answer] conversation ${conversation.id}: ${msg}`);
       res.status(503).json({ error: `Failed to answer question: ${msg}` });
       return;
     }
@@ -477,6 +478,7 @@ app.post(
       } else {
         status = "error";
         msg = e instanceof Error ? e.message : String(e);
+        console.error(`[answer] conversation ${conversation.id}: ${msg}`);
         res.write(`\n\n[generation error: ${msg}]`);
       }
     } finally {

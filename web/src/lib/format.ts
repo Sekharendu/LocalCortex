@@ -24,3 +24,14 @@ export function citationLabel(c: Citation): string {
   const name = c.source.split(/[\\/]/).pop() || c.source;
   return c.page !== undefined ? `${name} · p.${c.page}` : name;
 }
+
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  if (minutes > 0) {
+    return `${minutes}m ${seconds}s`;
+  }
+  return `${seconds}s`;
+}
