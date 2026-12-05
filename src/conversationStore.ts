@@ -13,6 +13,8 @@ export interface Message {
   status: MessageStatus | null;
   /** Answer model key for assistant messages (null for user messages and older answers). */
   model: string | null;
+  /** Why generation failed (null: the answer didn't fail, user messages, older answers). */
+  failedReason: string | null;
   createdAt: string;
 }
 
@@ -47,6 +49,7 @@ interface MessageRow {
   citations: Citation[] | null;
   status: MessageStatus | null;
   model: string | null;
+  failed_reason: string | null;
   created_at: Date;
 }
 
@@ -62,6 +65,7 @@ function toMessage(r: MessageRow): Message {
     citations: r.citations,
     status: r.status,
     model: r.model,
+    failedReason: r.failed_reason,
     createdAt: r.created_at.toISOString(),
   };
 }
@@ -96,7 +100,7 @@ export async function getConversation(id: string): Promise<Conversation | null> 
   );
   if (conv.rows.length === 0) return null;
   const msgs = await pool.query<MessageRow>(
-    "SELECT id, role, content, citations, status, model, created_at FROM messages WHERE conversation_id = $1 ORDER BY created_at, id",
+    "SELECT id, role, content, citations, status, model, failed_reason, created_at FROM messages WHERE conversation_id = $1 ORDER BY created_at, id",
     [id],
   );
   return { ...toSummary(conv.rows[0]), messages: msgs.rows.map(toMessage) };
@@ -105,13 +109,13 @@ export async function getConversation(id: string): Promise<Conversation | null> 
 /** Appends a message and bumps the conversation's updated_at in one transaction. */
 export async function appendMessage(
   conversationId: string,
-  message: { role: MessageRole; content: string; citations?: Citation[] | null; status?: MessageStatus | null; model?: string | null },
+  message: { role: MessageRole; content: string; citations?: Citation[] | null; status?: MessageStatus | null; model?: string | null; failedReason?: string | null },
 ): Promise<Message> {
   return withTransaction(async (client) => {
     const { rows } = await client.query<MessageRow>(
-      `INSERT INTO messages (conversation_id, role, content, citations, status, model)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id, role, content, citations, status, model, created_at`,
+      `INSERT INTO messages (conversation_id, role, content, citations, status, model, failed_reason)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, role, content, citations, status, model, failed_reason, created_at`,
       [
         conversationId,
         message.role,
@@ -119,6 +123,7 @@ export async function appendMessage(
         message.citations ? JSON.stringify(message.citations) : null,
         message.status ?? null,
         message.model ?? null,
+        message.failedReason ?? null,
       ],
     );
     await client.query("UPDATE conversations SET updated_at = now() WHERE id = $1", [conversationId]);

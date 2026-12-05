@@ -448,7 +448,7 @@ app.post(
         return;
       }
       const msg = e instanceof Error ? e.message : String(e);
-      await appendMessage(conversation.id, { role: "assistant", content: msg, status: "error", model });
+      await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg });
       res.status(503).json({ error: `Failed to answer question: ${msg}` });
       return;
     }
@@ -462,6 +462,7 @@ app.post(
 
     let answer = "";
     let status: "interrupted" | "error" | null = null;
+    let msg = "";
     try {
       for await (const token of tokens) {
         if (controller.signal.aborted) break;
@@ -475,12 +476,12 @@ app.post(
         status = "interrupted";
       } else {
         status = "error";
-        const msg = e instanceof Error ? e.message : String(e);
+        msg = e instanceof Error ? e.message : String(e);
         res.write(`\n\n[generation error: ${msg}]`);
       }
     } finally {
       try {
-        await appendMessage(conversation.id, { role: "assistant", content: answer, citations, status, model });
+        await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model, failedReason: msg || null });
       } catch (e) {
         // e.g. the chat was deleted while answering. The response is already under way,
         // so there's no status left to report this with.
@@ -495,7 +496,7 @@ app.post(
 // ----- models --------------------------------------------------------------------
 app.get("/models", (_req, res) => {
   res.json({
-    models: Object.entries(ANSWER_MODELS).map(([key, m]) => ({ key, label: m.label, description: m.description })),
+    models: Object.entries(ANSWER_MODELS).map(([key, m]) => ({ key, label: m.label, description: m.description, local: m.provider === "ollama" })),
     default: DEFAULT_MODEL,
   });
 });
