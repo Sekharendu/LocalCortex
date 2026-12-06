@@ -4,6 +4,8 @@ import { useDocuments } from "../state/documents";
 import { Composer } from "./Composer";
 import { ArrowDownIcon } from "./Icons";
 import { ErrorLine, LiveAnswer, MessageView } from "./Message";
+import {relativeDate, Elapsed} from "./DocumentsPanel"
+import { FileIcon } from "./Icons";
 
 const BUSY_ELSEWHERE = "Answering in another chat…";
 // Within this many pixels of the bottom counts as "reading the latest".
@@ -12,7 +14,8 @@ const STICK_THRESHOLD = 80;
 export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(content: string, model: string): void }) {
   const { stream, models, model, setModel } = useChat();
   const docs = useDocuments();
-  const noDocuments = docs.loaded && docs.documents.length === 0;
+  const spaceUploads = docs.uploads.filter((u) => u.spaceId === docs.spaceId && (u.status === "queued" || u.status === "indexing"));
+  const noDocuments = docs.loaded && docs.documents.length === 0 && spaceUploads.length === 0;
   return (
     <div className="empty">
       <div className="empty-inner new-chat-intro">
@@ -35,8 +38,41 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
             to get started.
           </p>
         ) : (
-          <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
-        )}
+          <div>
+            <section className="space-files">
+              <div className="space-files-head">
+                <span>Files in this Space · {docs.documents.length}</span>
+                <button className="link-btn" onClick={() => docs.setPanelOpen(true)}>Add files</button>
+              </div>
+              <ul className="space-files-list">
+                {spaceUploads.map((m)=>(
+                  <li key={m.key}>
+                    <FileIcon width={14} height={14} />
+                    <span className="name" title={m.file.name}>{m.file.name}</span>
+                    <span className="meta indexing">{m.status === "queued" ? "Waiting…" : <>Indexing · {m.startedAt !== undefined && <Elapsed since={m.startedAt} />}</>}</span>
+                   </li> 
+                ))}
+                {docs.documents.slice(0, 5).map((d) => (
+                  <li key={d.id}>
+                    <FileIcon width={14} height={14} />
+                    <span className="name" title={d.source}>{d.source}</span>
+                    <span className="meta">{d.chunkCount} chunks · {relativeDate(d.ingestedAt)}</span>
+                  </li>
+                ))}
+                
+                {docs.documents.length > 5 && (
+                  <li className="more">
+                    <button  className="link-btn" onClick={() => docs.setPanelOpen(true)}>
+                      +{docs.documents.length - 5} more 
+                    </button>
+                  </li>
+                )}
+              </ul>
+            </section>
+              <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
+            </div>
+        )
+        }
       </div>
     </div>
   );

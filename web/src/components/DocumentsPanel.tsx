@@ -5,7 +5,7 @@ import { SUPPORTED_EXTENSIONS, type DocumentRecord } from "../types";
 import { AlertIcon, CheckIcon, CloseIcon, FileIcon, RetryIcon, TrashIcon, UploadIcon } from "./Icons";
 import { ConfirmDialog } from "./Modal";
 
-function relativeDate(iso: string): string {
+export function relativeDate(iso: string): string {
   const then = new Date(iso);
   const now = new Date();
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -16,7 +16,7 @@ function relativeDate(iso: string): string {
   return then.toLocaleDateString(undefined, { day: "numeric", month: "short", year: then.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
-function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -25,7 +25,7 @@ function Elapsed({ since }: { since: number }) {
   return <span className="tabular">{Math.max(0, Math.floor((now - since) / 1000))}s</span>;
 }
 
-function UploadRow({ upload }: { upload: Upload }) {
+export function UploadRow({ upload }: { upload: Upload }) {
   const { retryUpload, dismissUpload } = useDocuments();
   return (
     <li className={`doc-row upload-${upload.status}`}>
