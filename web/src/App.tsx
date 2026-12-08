@@ -55,7 +55,8 @@ export function App() {
   const route = useRoute();
   const { conversationId, navigate } = route;
   const chat = useChat();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);// for mobile screen
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
   const { refreshSpaces, refreshChats, open, create, send, setNotice, createSpace, spaces, spacesLoaded } = chat;
   const docs = useDocuments();
@@ -145,12 +146,14 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={sidebarOpen? "app": "app sidebar-collapsed"}>
       <Sidebar
         activeSpaceId={spaceId}
         activeChatId={conversationId}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
+        sidebarOpen = {sidebarOpen}
+        onToggleOpen = {()=>setSidebarOpen((status)=>!status)}
         onNavigate={navigate}
         onNewSpace={() => setNewSpaceOpen(true)}
       />

@@ -92,6 +92,9 @@ button:disabled {
   height: 100dvh;
   overflow: hidden;
 }
+.app.sidebar-collapsed {
+  grid-template-columns: 56px 1fr;
+}
 
 .main {
   position: relative;
@@ -187,6 +190,9 @@ button:disabled {
   padding: 8px;
 }
 
+.sidebar.rail {
+  align-items: center;
+}
 .sidebar-head {
   display: flex;
   align-items: center;
@@ -1175,6 +1181,9 @@ button:disabled {
 
   .drawer-close {
     display: inline-grid;
+  }
+  .sidebar-desktop{
+    display:none
   }
 
   .drawer-backdrop {

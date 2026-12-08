@@ -18,10 +18,13 @@ import {
   SpaceIcon,
   TrashIcon,
 } from "./Icons";
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
 const HEALTH_POLL_MS = 30_000;
+
+
 
 function useHealth(): Health | "unreachable" | null {
   const [health, setHealth] = useState<Health | "unreachable" | null>(null);
@@ -286,19 +289,21 @@ function SpaceSection(props: SpaceSectionProps) {
     </section>
   );
 }
-
+ 
 interface SidebarProps {
   activeSpaceId: string | null;
   activeChatId: string | null;
   open: boolean;
   onClose(): void;
+  sidebarOpen: boolean;
+  onToggleOpen(): void;
   onNavigate(path: string, opts?: { replace?: boolean }): void;
   onNewSpace(): void;
 }
 
 type SpaceDelete = { space: Space; chats: number; documents: number };
 
-export function Sidebar({ activeSpaceId, activeChatId, open, onClose, onNavigate, onNewSpace }: SidebarProps) {
+export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpen, onToggleOpen, onNavigate, onNewSpace }: SidebarProps) {
   const { spaces, chats, remove, renameSpace, removeSpace, setNotice } = useChat();
   const [views, setViews] = useState<Record<string, ChatListView>>(() => load(VIEWS_KEY, {}));
   const [collapsed, setCollapsed] = useState<string[]>(() => load(COLLAPSED_KEY, []));
@@ -358,7 +363,15 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, onNavigate
   }
 
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-
+  if (!sidebarOpen && !open) {
+    return (
+      <aside className="sidebar rail" aria-label="Spaces and chats">
+        <button className="icon-btn" onClick={onToggleOpen} aria-label="Expand sidebar" title="Expand sidebar">
+          <PanelLeftOpen/>
+        </button>
+      </aside>
+    );
+  }
   return (
     <>
       <aside className={open ? "sidebar open" : "sidebar"} aria-label="Spaces and chats">
@@ -369,6 +382,9 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, onNavigate
           </a>
           <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
             <CloseIcon />
+          </button>
+          <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
+             <PanelLeftClose/>
           </button>
         </div>
 

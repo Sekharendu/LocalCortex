@@ -153,3 +153,13 @@ Direction: answer all 1,676 evaluation questions with Granite 4.0 Micro, GLM 4.7
 Reason: the Nov 22 comparison used 100 questions; the user wants all of them measured. The free tier (10,000 Neurons a day) can't cover the ~92,000 the full run needs in one day.
 
 Alternatives: pay for one day of overage (~$1; not what the user asked); a smaller sample (rejected: the user wants all questions); a Claude-app scheduled task (rejected: needs the app open; Windows Task Scheduler needs only node and the network).
+
+## 2026-12-08 — Icon library allowed in the web UI
+
+Status: approved by the user.
+
+Direction: the web UI may use `lucide-react` for icons. Existing hand-written SVGs in `web/src/components/Icons.tsx` stay.
+
+Reason: the user prefers a ready-made icon set for new UI (search, sidebar toggle) over drawing SVGs by hand.
+
+Alternatives: keep inline SVG only (the previous rule). lucide-react icons are bundled at build time and need no network, so the app still works offline.
