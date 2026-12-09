@@ -900,6 +900,82 @@ button:disabled {
   margin-top: 20px;
 }
 
+.search-backdrop {
+  place-items: start center;   /* top-centre instead of dead centre */
+  padding-top: 15vh;
+}
+
+.search-modal {
+  width: min(560px, 100%);
+  padding: 0;
+  overflow: hidden;
+}
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.search-input {
+  flex: 1;
+  height: 52px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.search-close {
+  flex-shrink: 0;
+  margin-right: -6px;
+}
+
+.search-results {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.search-results:empty { display: none; }
+
+.search-result {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-result-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-result-space {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.search-result:hover,
+.search-result:focus-visible { background: var(--bg-hover); }
+
 /* ----- documents ------------------------------------------------------------ */
 
 .docs-btn {

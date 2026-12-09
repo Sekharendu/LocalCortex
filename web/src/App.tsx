@@ -7,6 +7,7 @@ import { Sidebar } from "./components/Sidebar";
 import { chatPath, spacePath, useRoute } from "./lib/route";
 import { useChat } from "./state/chat";
 import { useDocuments } from "./state/documents";
+import { ChatSearchModal } from "./components/SearchModal"
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -58,6 +59,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);// for mobile screen
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const [displaySearchBox, setDisplaySearchBox] = useState(false);
   const { refreshSpaces, refreshChats, open, create, send, setNotice, createSpace, spaces, spacesLoaded } = chat;
   const docs = useDocuments();
   const setDocsSpace = docs.setSpaceId;
@@ -156,6 +158,7 @@ export function App() {
         onToggleOpen = {()=>setSidebarOpen((status)=>!status)}
         onNavigate={navigate}
         onNewSpace={() => setNewSpaceOpen(true)}
+        setDisplaySearchBox={()=>setDisplaySearchBox(true)}
       />
       {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
@@ -196,6 +199,13 @@ export function App() {
           confirmLabel="Create Space"
           onSubmit={addSpace}
           onCancel={() => setNewSpaceOpen(false)}
+        />
+      )}
+      {displaySearchBox && (
+        <ChatSearchModal 
+          onClose={()=>setDisplaySearchBox(false)}
+          onNavigate={navigate}
+          
         />
       )}
     </div>

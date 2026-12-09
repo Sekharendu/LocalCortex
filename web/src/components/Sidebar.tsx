@@ -18,7 +18,7 @@ import {
   SpaceIcon,
   TrashIcon,
 } from "./Icons";
-import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Search,  PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
@@ -299,11 +299,25 @@ interface SidebarProps {
   onToggleOpen(): void;
   onNavigate(path: string, opts?: { replace?: boolean }): void;
   onNewSpace(): void;
+  setDisplaySearchBox(): void;
 }
 
 type SpaceDelete = { space: Space; chats: number; documents: number };
 
-export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpen, onToggleOpen, onNavigate, onNewSpace }: SidebarProps) {
+export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpen, onToggleOpen, onNavigate, onNewSpace, setDisplaySearchBox }: SidebarProps) {
+
+useEffect(()=>{
+  const onKey = (e:globalThis.KeyboardEvent)=>{
+    if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()=="k") {
+      e.preventDefault();
+      setDisplaySearchBox();
+    }
+  }
+  window.addEventListener("keydown",onKey);
+  return ()=>{
+    window.removeEventListener("keydown", onKey);
+  }
+},[])
   const { spaces, chats, remove, renameSpace, removeSpace, setNotice } = useChat();
   const [views, setViews] = useState<Record<string, ChatListView>>(() => load(VIEWS_KEY, {}));
   const [collapsed, setCollapsed] = useState<string[]>(() => load(COLLAPSED_KEY, []));
@@ -382,6 +396,9 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
           </a>
           <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
             <CloseIcon />
+          </button>
+          <button className ="icon-btn" aria-label="Search Chats" title="Search Chats" onClick={setDisplaySearchBox}>
+            <Search/>
           </button>
           <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
              <PanelLeftClose/>
