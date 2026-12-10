@@ -85,7 +85,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
 
   // The queue runner reads the latest uploads without re-subscribing.
   const uploadsRef = useRef(uploads);

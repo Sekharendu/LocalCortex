@@ -148,7 +148,7 @@ export function App() {
   }
 
   return (
-    <div className={sidebarOpen? "app": "app sidebar-collapsed"}>
+    <div className={["app", !sidebarOpen && "sidebar-collapsed", docs.panelOpen && "with-files"].filter(Boolean).join(" ")}>
       <Sidebar
         activeSpaceId={spaceId}
         activeChatId={conversationId}
@@ -190,7 +190,7 @@ export function App() {
         {content}
       </main>
 
-      {docs.panelOpen && space && <DocumentsPanel />}
+      {docs.panelOpen && space && <DocumentsPanel conversationId={conversationId} />}
 
       {newSpaceOpen && (
         <NameDialog

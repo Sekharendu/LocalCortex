@@ -61,7 +61,7 @@ function HealthStatus() {
   );
 }
 
-function FilesButton() {
+export function FilesButton() {
   const { spaceId, documents, loaded, uploads, setPanelOpen } = useDocuments();
   const indexing = uploads.some((u) => u.spaceId === spaceId && (u.status === "indexing" || u.status === "queued"));
   if (!spaceId) return null;
@@ -305,19 +305,18 @@ interface SidebarProps {
 type SpaceDelete = { space: Space; chats: number; documents: number };
 
 export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpen, onToggleOpen, onNavigate, onNewSpace, setDisplaySearchBox }: SidebarProps) {
-
-useEffect(()=>{
-  const onKey = (e:globalThis.KeyboardEvent)=>{
-    if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()=="k") {
-      e.preventDefault();
-      setDisplaySearchBox();
+  useEffect(()=>{
+    const onKey = (e:globalThis.KeyboardEvent)=>{
+      if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()=="k") {
+        e.preventDefault();
+        setDisplaySearchBox();
+      }
     }
-  }
-  window.addEventListener("keydown",onKey);
-  return ()=>{
-    window.removeEventListener("keydown", onKey);
-  }
-},[])
+    window.addEventListener("keydown",onKey);
+    return ()=>{
+      window.removeEventListener("keydown", onKey);
+    }
+  },[])
   const { spaces, chats, remove, renameSpace, removeSpace, setNotice } = useChat();
   const [views, setViews] = useState<Record<string, ChatListView>>(() => load(VIEWS_KEY, {}));
   const [collapsed, setCollapsed] = useState<string[]>(() => load(COLLAPSED_KEY, []));
