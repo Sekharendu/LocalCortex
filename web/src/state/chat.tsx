@@ -227,12 +227,15 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         try {
           const res = await api.sendMessage(id, content, model, controller.signal);
           if (streamRef.current !== active) return;
-          citations = res.citations;
-          setStream((s) => s && { ...s, citations });
           void refreshChats(); // the server titles a new chat before it starts streaming
-          for await (const token of res.tokens) {
+          for await (const event of res.events) {
             if (controller.signal.aborted) break;
-            text += token;
+            if(event.type == "token") text += event.text;
+            if(event.type == "sources") {
+              citations = event.sources;
+              setStream((s)=>s && { ...s, citations:citations});
+            }
+            if(event.type == "done") break;
             reveal.update(streamingAnswerText(text));
           }
         } catch (e) {
