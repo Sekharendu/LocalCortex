@@ -200,6 +200,28 @@ button:disabled {
 
 .sidebar.rail {
   align-items: center;
+  gap: 4px;
+}
+/* Same 48px row as .sidebar-head, so the first item sits at the same height open or collapsed. */
+.rail-brand {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  width: 32px;
+  flex-shrink: 0;
+}
+.rail-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+.health-compact {
+  width: 32px;
+  height: 24px;
+  justify-content: center;
 }
 .sidebar-head {
   display: flex;
@@ -390,6 +412,10 @@ button:disabled {
 
 .health-dot.down {
   background: var(--warn);
+}
+
+.health-dot.error {
+  background: var(--danger);
 }
 
 /* ----- top bar: breadcrumb (Space / chat); menu + new-chat buttons on phones only -- */
