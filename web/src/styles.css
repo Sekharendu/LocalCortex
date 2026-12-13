@@ -392,10 +392,78 @@ button:disabled {
   background: var(--warn);
 }
 
-/* ----- top bar (drawer mode only) ------------------------------------------- */
+/* ----- top bar: breadcrumb (Space / chat); menu + new-chat buttons on phones only -- */
 
 .topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  /* Same box as .sidebar-head: 48px tall, 8px down (the sidebar's own padding), so the
+     breadcrumb and "LocalCortex" share one text line. */
+  height: 48px;
+  margin-top: 8px;
+  padding: 0 16px;
+}
+
+.topbar-mobile {
   display: none;
+}
+
+.breadcrumb {
+  flex: 1;
+  min-width: 0;
+}
+
+.breadcrumb ol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.breadcrumb li {
+  min-width: 0;
+}
+
+.breadcrumb-link {
+  max-width: 200px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.breadcrumb-link:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.breadcrumb-sep {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.breadcrumb-current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+/* The Space name alone (new-chat screen) gets the link's padding, so it doesn't move
+   sideways when a chat opens and it becomes a link. */
+.breadcrumb li.breadcrumb-current:first-child {
+  padding: 2px 6px;
 }
 
 .notice {
@@ -606,6 +674,9 @@ button:disabled {
 .thinking-time {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
+}
+.status-list{
+  list-style: none;
 }
 
 .streaming .markdown > :last-child::after {
@@ -1433,22 +1504,14 @@ button:disabled {
   }
 
   .topbar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
     height: 52px;
+    margin-top: 0;
     padding: 0 8px;
     border-bottom: 1px solid var(--border);
   }
 
-  .topbar-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    text-align: center;
-    font-weight: 500;
+  .topbar-mobile {
+    display: inline-grid;
   }
 
   /* No hover on touch: keep chat actions visible for the open chat. */

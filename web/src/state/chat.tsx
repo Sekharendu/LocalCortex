@@ -3,7 +3,7 @@ import * as api from "../api";
 import { ApiError } from "../api";
 import { createAnswerReveal } from "../lib/answerReveal";
 import { splitErrorFooter, streamingAnswerText } from "../lib/format";
-import type { AnswerModel, Citation, Conversation, ConversationSummary, Message, Space } from "../types";
+import type { AnswerModel, Citation, Conversation, ConversationSummary, Message, Space, stepName } from "../types";
 
 export type LoadState = "loading" | "ready" | "notfound" | "error";
 type StreamPhase = "receiving" | "revealing" | "finishing";
@@ -20,6 +20,7 @@ export interface ActiveStream {
   startedAt: number;
   firstTokenAt: number | null;
   phase: StreamPhase;
+  step: stepName[];
 }
 
 interface StreamRequest {
@@ -218,7 +219,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       };
       setFailures((f) => without(f, id));
       appendLocal(id, localMessage("user", content));
-      setStream({ conversationId: id, text: "", citations: [], startedAt: Date.now(), firstTokenAt: null, phase: "receiving" });
+      setStream({ conversationId: id, text: "", citations: [], startedAt: Date.now(), firstTokenAt: null, phase: "receiving", step: [] });
 
       let text = "";
       let citations: Citation[] = [];
@@ -236,6 +237,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
               setStream((s)=>s && { ...s, citations:citations});
             }
             if(event.type == "done") break;
+            if(event.type == "step") setStream((s)=>s && {...s, step: [...s.step, event.step]});
             reveal.update(streamingAnswerText(text));
           }
         } catch (e) {
