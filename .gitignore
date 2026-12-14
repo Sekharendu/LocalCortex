@@ -83,3 +83,9 @@ eval/**/tmp/
 
 # Claude Code local config, skills and worktrees
 .claude/
+
+# Personal planning docs and UI preview media (local only)
+/docs/deferred-work.md
+/docs/ui-redesign-plan.md
+/docs/instructor-brief-ui-redesign.md
+/docs/previews/
