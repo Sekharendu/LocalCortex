@@ -77,13 +77,36 @@ services:
         condition: service_healthy
     restart: "no"
 
+  reranker-model:
+    # One-shot: downloads the int8 bge-reranker-v2-m3 (~570 MB, pinned commit; same file as
+    # the one evaluated, sha256 912fc121...) into the reranker_model volume. Skipped once present.
+    image: alpine:3.20
+    profiles: [app]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        d=/models/bge-reranker-v2-m3
+        [ -f $$d/onnx/model_int8.onnx ] && exit 0
+        b=https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/resolve/6f5ff65298512715a1e669753bc754d2bc8f367b
+        mkdir -p $$d/onnx
+        for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.json; do wget -qO $$d/$$f $$b/$$f; done
+        wget -qO $$d/onnx/model_int8.onnx.part $$b/onnx/model_int8.onnx
+        mv $$d/onnx/model_int8.onnx.part $$d/onnx/model_int8.onnx
+    volumes:
+      - reranker_model:/models
+    restart: "no"
+
   api:
     build: { context: ., target: api }
     profiles: [app]
     environment:
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      RERANK_ENABLED: ${RERANK_ENABLED:-0}
+      # Local reranker (default on); "off" disables it, "cloudflare" uses the hosted one.
+      RERANK_BACKEND: ${RERANK_BACKEND:-local}
+      RERANK_MODEL_DIR: /models/bge-reranker-v2-m3
       RAG_PROFILE: ${RAG_PROFILE:-new}
       CLOUDFLARE_GEN_TIMEOUT_MS: ${CLOUDFLARE_GEN_TIMEOUT_MS:-180000}
       OLLAMA_URL: http://ollama:11434
@@ -96,12 +119,15 @@ services:
     volumes:
       # Document records live here, not in ./data, so they stay with this setup.
       - app_state:/app/state
+      - reranker_model:/models:ro
     depends_on:
       qdrant:
         condition: service_healthy
       postgres:
         condition: service_healthy
       models:
+        condition: service_completed_successfully
+      reranker-model:
         condition: service_completed_successfully
     restart: unless-stopped
 
@@ -120,3 +146,4 @@ volumes:
   ollama_data:
   postgres_data:
   app_state:
+  reranker_model:

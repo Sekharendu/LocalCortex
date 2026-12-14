@@ -1,5 +1,7 @@
 // Mirrors the API's shapes (src/conversationStore.ts, src/types.ts on the server).
 
+export type stepName = "rewrite" | "search" | "rerank" | "context" | "generate";
+
 export interface Citation {
   source: string;
   page?: number;
@@ -15,11 +17,15 @@ export interface Message {
   content: string;
   citations: Citation[] | null;
   status: MessageStatus;
+  /** Answer model key for assistant messages; null for questions and older answers. */
+  model: string | null;
   createdAt: string;
+  failedReason: string | null;
 }
 
 export interface ConversationSummary {
   id: string;
+  spaceId: string;
   title: string;
   createdAt: string;
   updatedAt: string;
@@ -41,7 +47,34 @@ export interface DocumentRecord {
   ingestedAt: string;
   chunkCount: number;
   collection?: string;
+  spaceId?: string;
+}
+
+/** A Space holds files and chats; its chats only search its own files. */
+export interface Space {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
+  chatCount: number;
+  documentCount: number;
+}
+
+export interface AnswerModel {
+  key: string;
+  label: string;
+  description: string;
 }
 
 /** What the loader can read (src/ingest/loader.ts SUPPORTED_EXTENSIONS). */
 export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".pdf", ".docx"];
+
+
+export type StreamEvent =
+  | { type: "step"; step: stepName }
+  | { type: "sources"; sources: Citation[] }
+  | { type: "token"; text: string }
+  | { type: "error"; message: string }
+  | { type: "done" };
+

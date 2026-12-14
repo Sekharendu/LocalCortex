@@ -26,6 +26,7 @@
     "typecheck:site": "pnpm --filter site typecheck"
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "@langchain/core": "^1.2.1",
     "@langchain/textsplitters": "^1.0.1",
     "@modelcontextprotocol/server": "^2.3.1",
