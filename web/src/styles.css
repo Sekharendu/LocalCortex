@@ -104,6 +104,26 @@ button:disabled {
   grid-template-columns: 56px 1fr 332px;
 }
 
+/* Sidebar open/close: the sidebar column slides between 56px and full width and the
+   chat moves with it. While it grows, the open sidebar's contents keep their full
+   width and are clipped, so text is revealed rather than squeezed. */
+@media (min-width: 768px) {
+  .app {
+    transition: grid-template-columns 220ms var(--ease);
+  }
+  .sidebar {
+    overflow: hidden;
+  }
+  .sidebar:not(.rail) > * {
+    width: calc(var(--sidebar-w) - 17px); /* 8px padding each side + 1px border */
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app {
+    transition: none;
+  }
+}
+
 .main {
   position: relative;
   display: flex;
@@ -200,6 +220,28 @@ button:disabled {
 
 .sidebar.rail {
   align-items: center;
+  gap: 4px;
+}
+/* Same 48px row as .sidebar-head, so the first item sits at the same height open or collapsed. */
+.rail-brand {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  width: 32px;
+  flex-shrink: 0;
+}
+.rail-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+.health-compact {
+  width: 32px;
+  height: 24px;
+  justify-content: center;
 }
 .sidebar-head {
   display: flex;
@@ -230,6 +272,13 @@ button:disabled {
 
 .drawer-close {
   display: none;
+}
+
+/* Search + collapse grouped on the right of the header, not spread across it. */
+.sidebar-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .new-chat {
@@ -390,6 +439,10 @@ button:disabled {
 
 .health-dot.down {
   background: var(--warn);
+}
+
+.health-dot.error {
+  background: var(--danger);
 }
 
 /* ----- top bar: breadcrumb (Space / chat); menu + new-chat buttons on phones only -- */
