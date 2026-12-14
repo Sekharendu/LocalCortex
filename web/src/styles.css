@@ -91,9 +91,37 @@ button:disabled {
   grid-template-columns: var(--sidebar-w) 1fr;
   height: 100dvh;
   overflow: hidden;
+  animation: fade-in 150ms var(--ease);
 }
 .app.sidebar-collapsed {
   grid-template-columns: 56px 1fr;
+}
+/* Files panel open: a third column for it (332px: a 320px card plus its 12px margin). */
+.app.with-files {
+  grid-template-columns: var(--sidebar-w) 1fr 332px;
+}
+.app.sidebar-collapsed.with-files {
+  grid-template-columns: 56px 1fr 332px;
+}
+
+/* Sidebar open/close: the sidebar column slides between 56px and full width and the
+   chat moves with it. While it grows, the open sidebar's contents keep their full
+   width and are clipped, so text is revealed rather than squeezed. */
+@media (min-width: 768px) {
+  .app {
+    transition: grid-template-columns 220ms var(--ease);
+  }
+  .sidebar {
+    overflow: hidden;
+  }
+  .sidebar:not(.rail) > * {
+    width: calc(var(--sidebar-w) - 17px); /* 8px padding each side + 1px border */
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app {
+    transition: none;
+  }
 }
 
 .main {
@@ -192,6 +220,28 @@ button:disabled {
 
 .sidebar.rail {
   align-items: center;
+  gap: 4px;
+}
+/* Same 48px row as .sidebar-head, so the first item sits at the same height open or collapsed. */
+.rail-brand {
+  display: grid;
+  place-items: center;
+  height: 48px;
+  width: 32px;
+  flex-shrink: 0;
+}
+.rail-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-top: 8px;
+}
+.health-compact {
+  width: 32px;
+  height: 24px;
+  justify-content: center;
 }
 .sidebar-head {
   display: flex;
@@ -222,6 +272,13 @@ button:disabled {
 
 .drawer-close {
   display: none;
+}
+
+/* Search + collapse grouped on the right of the header, not spread across it. */
+.sidebar-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .new-chat {
@@ -384,10 +441,82 @@ button:disabled {
   background: var(--warn);
 }
 
-/* ----- top bar (drawer mode only) ------------------------------------------- */
+.health-dot.error {
+  background: var(--danger);
+}
+
+/* ----- top bar: breadcrumb (Space / chat); menu + new-chat buttons on phones only -- */
 
 .topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  /* Same box as .sidebar-head: 48px tall, 8px down (the sidebar's own padding), so the
+     breadcrumb and "LocalCortex" share one text line. */
+  height: 48px;
+  margin-top: 8px;
+  padding: 0 16px;
+}
+
+.topbar-mobile {
   display: none;
+}
+
+.breadcrumb {
+  flex: 1;
+  min-width: 0;
+}
+
+.breadcrumb ol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.breadcrumb li {
+  min-width: 0;
+}
+
+.breadcrumb-link {
+  max-width: 200px;
+  padding: 2px 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.breadcrumb-link:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.breadcrumb-sep {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.breadcrumb-current {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+/* The Space name alone (new-chat screen) gets the link's padding, so it doesn't move
+   sideways when a chat opens and it becomes a link. */
+.breadcrumb li.breadcrumb-current:first-child {
+  padding: 2px 6px;
 }
 
 .notice {
@@ -598,6 +727,9 @@ button:disabled {
 .thinking-time {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
+}
+.status-list{
+  list-style: none;
 }
 
 .streaming .markdown > :last-child::after {
@@ -1009,68 +1141,78 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-.sheet-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 45;
-  background: rgba(0, 0, 0, 0.45);
-  animation: fade-in 150ms var(--ease);
-}
-
 .sheet {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 46;
+  /* Near the page's own black, set apart by its border (not the blue-grey --bg-surface).
+     Hover/active become white overlays here, so they stay visible on this dark card;
+     the global tokens are untouched for dialogs, menus and the composer. */
+  --bg-hover: rgba(239, 241, 245, 0.05);
+  --bg-active: rgba(239, 241, 245, 0.08);
+  /* Floating card: as tall as its content, never taller than the column. */
+  align-self: start;
   display: flex;
   flex-direction: column;
-  width: min(440px, 100vw);
-  border-left: 1px solid var(--border);
-  background: var(--bg-sidebar);
-  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.35);
-  animation: slide-in 200ms var(--ease);
+  min-height: 0;
+  max-height: calc(100dvh - 24px);
+  margin: 12px 12px 12px 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  /* background: #0e1013; */
+  background: var(--bg-main);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  animation: fade-in 150ms var(--ease);
+  
 }
 
 .sheet-head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  height: 56px;
-  padding: 0 12px 0 20px;
-  border-bottom: 1px solid var(--border);
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 14px;
 }
 
 .sheet-head h2 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
 }
 
 .sheet-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 12px 24px;
+  padding: 2px 10px 10px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
 
-.sheet-body .group-label {
-  margin-top: 18px;
+.sheet-foot {
+  flex: none;
+  margin: 0;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-faint);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .dropzone {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
-  padding: 26px 16px;
-  border: 1px dashed var(--border-strong);
+  padding: 16px 12px;
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   color: var(--text-muted);
   transition: border-color 150ms var(--ease), background 150ms var(--ease), color 150ms var(--ease);
+}
+
+.dropzone-link {
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .dropzone:hover,
@@ -1085,17 +1227,22 @@ button:disabled {
 }
 
 .dropzone-title {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .dropzone-sub {
-  font-size: 12px;
+  color: var(--text-faint);
+  font: 11px/1.5 var(--mono);
+  white-space: pre;
 }
 
 .doc-list {
-  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
@@ -1104,11 +1251,11 @@ button:disabled {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  transition: background 150ms var(--ease);
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 8px 8px 10px;
+  border-radius: 8px;
+  transition: background 150ms var(--ease), border-color 150ms var(--ease);
   animation: fade-in 150ms var(--ease);
 }
 
@@ -1121,11 +1268,104 @@ button:disabled {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  width: 18px;
+  height: 18px;
   color: var(--text-muted);
+}
+
+/* Inline delete confirm (replaces the old dialog). */
+.doc-row.doc-confirm {
+  align-items: flex-start;
+  background: var(--bg-hover);
+}
+
+.doc-confirm .doc-icon {
+  margin-top: 1px;
+}
+
+.doc-confirm-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.doc-confirm-bar .doc-meta {
+  flex: 1;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.doc-btn {
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.doc-btn:hover:not(:disabled) {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.doc-btn-danger,
+.doc-btn-danger:hover:not(:disabled) {
+  border-color: transparent;
+  background: rgba(242, 139, 130, 0.16);
+  color: var(--danger);
+}
+
+.doc-btn-danger:hover:not(:disabled) {
+  background: rgba(242, 139, 130, 0.24);
+}
+
+/* Indexing: the ingest request has no progress events, so the bar just moves. */
+.upload-indexing .doc-meta {
+  color: var(--warn);
+}
+
+.upload-indexing {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.doc-progress {
+  position: relative;
+  display: block;
+  flex-basis: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-active);
+}
+
+.doc-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: doc-progress 1.4s var(--ease) infinite;
+}
+
+@keyframes doc-progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-progress::after {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
 }
 
 .upload-done .doc-icon {
@@ -1145,14 +1385,14 @@ button:disabled {
 
 .doc-name {
   overflow: hidden;
-  font-size: 14px;
+  font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
 .doc-meta {
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: 11px;
   overflow-wrap: anywhere;
 }
 
@@ -1160,10 +1400,13 @@ button:disabled {
   color: var(--danger);
 }
 
+/* Hidden actions take no width, so names use the full row until hover. */
 .doc-actions {
   display: flex;
   flex: none;
   gap: 2px;
+  max-width: 0;
+  overflow: hidden;
   opacity: 0;
   transition: opacity 150ms var(--ease);
 }
@@ -1171,6 +1414,7 @@ button:disabled {
 .doc-row:hover .doc-actions,
 .doc-row:focus-within .doc-actions,
 .doc-actions.visible {
+  max-width: 80px;
   opacity: 1;
 }
 
@@ -1236,9 +1480,51 @@ button:disabled {
 
 /* ----- narrow screens: the sidebar becomes a drawer ------------------------- */
 
+/* Tablets: sidebar + chat + a 332px column leaves the chat too narrow (176px at 768px),
+   so the panel floats over the chat as the same card instead of taking a column. */
+@media (min-width: 768px) and (max-width: 1099px) {
+  .app.with-files {
+    grid-template-columns: var(--sidebar-w) 1fr;
+  }
+
+  .app.sidebar-collapsed.with-files {
+    grid-template-columns: 56px 1fr;
+  }
+
+  .sheet {
+    position: fixed;
+    top: 0;
+    right: 0;
+    z-index: 46;
+    width: 320px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  }
+}
+
 @media (max-width: 767px) {
-  .app {
+  .app,
+  .app.with-files,
+  .app.sidebar-collapsed.with-files {
     grid-template-columns: 1fr;
+  }
+
+  /* Phones: no room for a third column, so the panel is an overlay again (closes with ✕). */
+  .sheet {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 46;
+    width: min(440px, 100vw);
+    /* Phones keep the old full-height overlay, not the card. */
+    max-height: none;
+    align-self: stretch;
+    margin: 0;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    background: var(--bg-sidebar);
+    box-shadow: -24px 0 60px rgba(0, 0, 0, 0.35);
+    animation: slide-in 200ms var(--ease);
   }
 
   .sidebar {
@@ -1271,22 +1557,14 @@ button:disabled {
   }
 
   .topbar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
     height: 52px;
+    margin-top: 0;
     padding: 0 8px;
     border-bottom: 1px solid var(--border);
   }
 
-  .topbar-title {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    text-align: center;
-    font-weight: 500;
+  .topbar-mobile {
+    display: inline-grid;
   }
 
   /* No hover on touch: keep chat actions visible for the open chat. */
@@ -1589,18 +1867,26 @@ button:disabled {
   font-size: 13px;
 }
 
-.sheet-title {
+.sheet-head .sheet-title {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
 }
 
-.sheet-sub {
+.sheet-title-text {
   overflow: hidden;
-  color: var(--text-faint);
-  font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.count-badge {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .first-space h1 {

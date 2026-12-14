@@ -38,6 +38,9 @@ export interface AskOptions extends Omit<RetrieveOptions, "previousQuestion"> {
   temperature?: number;
   /** Cancels rewriting, reranking and generation, e.g. when the user presses Stop. */
   signal?: AbortSignal;
+  /** Called as each pipeline stage starts (rewrite, search, rerank, context, generate);
+   * the chat route turns these into live NDJSON "step" lines. */
+  onStep?(event: streamedStatus): void;
   /** Answer model key (src/generation/models.ts); the default model when omitted. */
   model?: ModelKey;
 }
@@ -79,6 +82,11 @@ function buildCitations(chunks: RetrievedChunk[]): Citation[] {
   return out;
 }
 
+export interface streamedStatus{
+  type: "step",
+  step:"rerank"|"search"|"rewrite"|"context"|"generate"
+}
+
 /**
  * Shared orchestrator prep: retrieve chunks for the question, build the prompt via
  * the prompt builder. Pulled out so the streaming and non-streaming variants of
@@ -91,7 +99,7 @@ export async function retrieveForQuestion(
   question: string,
   options: AskOptions = {},
 ): Promise<RetrieveForQuestionResult> {
-  const { history = [], signal, answerProfile, temperature: _temperature, promptVariant: requestedVariant, model: _model, ...retrieveOptions } = options;
+  const { history = [], signal, answerProfile, onStep, temperature: _temperature, promptVariant: requestedVariant, model: _model, ...retrieveOptions } = options;
   const settings = answerSettings(answerProfile);
   const promptVariant = requestedVariant ?? settings.promptVariant;
   const requestedTopK = retrieveOptions.topK;
@@ -117,19 +125,39 @@ export async function retrieveForQuestion(
   if (documentScope.documentIds?.length === 0) {
     chunks = [];
   } else if (previousQuestion === undefined) {
+    onStep?.({
+      "type":"step",
+      "step": "search"
+    });
     chunks = await retrieve(question, retrieveOptions);
   } else {
     // A follow-up: search with its standalone form, gated like any first question. If
     // rewriting is off or fails, fall back to previous + current question with the
     // follow-up floor.
-    searchQuestion = rewriteConfig.enabled ? ((await rewriteFollowUp(history, question, signal)) ?? undefined) : undefined;
-    signal?.throwIfAborted();
+    if(rewriteConfig.enabled){
+      onStep?.({
+      "type":"step",
+      "step": "rewrite"
+      });
+      searchQuestion = (await rewriteFollowUp(history, question, signal)) ?? undefined;
+      signal?.throwIfAborted();
+    } 
+    
+  
+    onStep?.({
+      "type":"step",
+      "step": "search"
+    });
     chunks = searchQuestion
       ? await retrieve(searchQuestion, retrieveOptions)
       : await retrieve(question, { ...retrieveOptions, previousQuestion });
   }
   signal?.throwIfAborted();
   if (rerankBackend !== "off" && chunks.length > 0) {
+    onStep?.({
+      "type":"step",
+      "step": "rerank"
+    });
     const rerankQuestion = searchQuestion
       ? expandAcronyms(searchQuestion)
       : previousQuestion?.trim()
@@ -144,16 +172,23 @@ export async function retrieveForQuestion(
   // The model still sees the user's own words plus the history. It reads the assembled
   // passages (whole small documents, or hits plus neighbours); citations still come from
   // the chunks retrieval returned.
-  const passages =
-    contextConfig.expand && chunks.length > 0
-      ? await assembleContext(chunks, {
+  let passages; 
+    if(contextConfig.expand && chunks.length > 0){
+      onStep?.({
+        "type": "step",
+        "step":'context'
+      });
+      passages = await assembleContext(chunks, {
           collection: retrieveOptions.collection ?? retrievalConfig.collection,
           budgetTokens: contextBudget(question, history, promptVariant, settings.numCtx),
           wholeMaxTokens: contextConfig.wholeDocMaxTokens,
           chunkedMaxTokens: settings.chunkedDocMaxTokens,
           titleChunk: contextConfig.titleChunk,
         })
-      : chunks;
+     }else 
+     {
+      passages = chunks;
+    }
   signal?.throwIfAborted();
   const prompt = buildPrompt(question, passages, history, promptVariant);
   const systemPrompt = systemForVariant(promptVariant);
@@ -203,6 +238,10 @@ export async function answerQuestion(
     return { answer: answer.trim(), chunks: [], citations: summary.citations };
   }
   const { prompt, systemPrompt, chunks } = await retrieveForQuestion(question, opts);
+  opts.onStep?.({
+    "type":"step",
+    "step":"generate"
+  })
   const answer = await generate(prompt, { signal: opts.signal, system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) });
   return { answer, chunks, citations: buildCitations(chunks) };
 }
@@ -230,6 +269,10 @@ export async function answerQuestionStream(
   const summary = await summarySetup(question, opts, true);
   if (summary) return summary;
   const { prompt, systemPrompt, chunks } = await retrieveForQuestion(question, opts);
+  opts.onStep?.({
+    "type":"step",
+    "step":"generate"
+  })
   return {
     tokens: generateStream(prompt, opts.signal, { system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) }),
     citations: buildCitations(chunks),

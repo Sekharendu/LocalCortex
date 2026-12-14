@@ -3,7 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { citationLabel, splitErrorFooter } from "../lib/format";
 import type { ActiveStream } from "../state/chat";
-import type { Citation, Message } from "../types";
+import type { Citation, Message, stepName } from "../types";
 import { AlertIcon, CheckIcon, CopyIcon, FileIcon, RetryIcon } from "./Icons";
 import { useChat } from "../state/chat";
 import { formatDuration } from "../lib/format";
@@ -130,17 +130,39 @@ export const MessageView = memo(function MessageView({ message, onRetry, prevMes
   );
 });
 
-function Thinking({ since }: { since: number }) {
+function rephraseStep(step: stepName){
+  switch(step){
+    case "rewrite":
+      return "Ears up, decoding you…";
+    case "search":
+      return "Prowling your documents…";
+    case "rerank":
+      return "Sniffing out the best…";
+    case "context":
+      return "Piling up the finds…";
+    case "generate":
+      return "Purring out an answer…";
+  }
+}
+
+function Thinking({ since, step }: { since: number; step: ActiveStream["step"] }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
   const seconds = Math.max(0, Math.floor((now - since) / 1000));
+
   return (
     <div className="thinking">
       <span className="thinking-dot" />
-      Thinking…{seconds >= 2 && <span className="thinking-time">{seconds}s</span>}
+      <ul className="status-list">
+        {step.map((s, i)=>{
+          return <li key={i}>{i!==step.length-1? "✓ ": "● "}{rephraseStep(s)}</li>
+        })}
+      </ul>
+     {step.length===0 && "Waking the cat..."}
+     {seconds >= 2 && <span className="thinking-time">{seconds}s</span>}
     </div>
   );
 }
@@ -151,7 +173,7 @@ export function LiveAnswer({ stream }: { stream: ActiveStream }) {
   return (
     <div className="turn turn-assistant" aria-live="polite" aria-busy={!error}>
       {stream.firstTokenAt === null ? (
-        <Thinking since={stream.startedAt} />
+        <Thinking since={stream.startedAt} step = {stream.step} />
       ) : (
         <div className={error ? undefined : "streaming"}>
           <Answer text={text} />

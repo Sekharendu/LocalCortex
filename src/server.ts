@@ -48,6 +48,16 @@ import {
 } from "./conversationStore.js";
 import type { Citation } from "./types.js";
 import { searchRouter } from "./searchRouter.js";
+import type { streamedStatus } from "./rag.js";
+
+/** One NDJSON line of POST /conversations/:id/messages (sent when the client asks
+ * with Accept: application/x-ndjson). */
+type backendStatus =
+  | { type: "step"; step: streamedStatus["step"] }
+  | { type: "sources"; sources: Citation[] }
+  | { type: "token"; text: string }
+  | { type: "error"; message: string }
+  | { type: "done" };
 
 const PORT = Number(process.env.PORT ?? 3000);
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
@@ -404,6 +414,7 @@ app.post(
   route(async (req, res) => {
     const body = req.body as { content?: unknown; model?: unknown } | undefined;
     const content = body?.content;
+    const wantsNdjson = req.headers?.accept?.includes("application/x-ndjson");
     if (typeof content !== "string" || content.trim().length === 0) {
       res.status(400).json({ error: "content is required and must be a non-empty string" });
       return;
@@ -431,6 +442,20 @@ app.post(
       await renameConversation(conversation.id, titleFrom(content));
     }
 
+    // NDJSON mode: one JSON event per line. Headers go out now, before retrieval, so
+    // the steps stream live; from here on failures are "error" lines, not a 503.
+    const send = async (event: backendStatus) => {
+      if (!res.write(JSON.stringify(event) + "\n")) await drainOrClose(res);
+    };
+    const onStep = wantsNdjson ? (event: streamedStatus) => { void send(event); } : undefined;
+    if (wantsNdjson) {
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+    }
+
     // Disconnect cancellation is registered before loading/saving the conversation.
 
     let tokens: AsyncGenerator<string>;
@@ -441,25 +466,36 @@ app.post(
         signal: controller.signal,
         spaceId: conversation.spaceId,
         model,
+        onStep
       }));
     } catch (e) {
       if (controller.signal.aborted) {
         await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model });
+        if (wantsNdjson && !res.writableEnded) res.end();
         return;
       }
       const msg = e instanceof Error ? e.message : String(e);
       await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg });
       console.error(`[answer] conversation ${conversation.id}: ${msg}`);
-      res.status(503).json({ error: `Failed to answer question: ${msg}` });
+      if (wantsNdjson) {
+        await send({ type: "error", message: `Failed to answer question: ${msg}` });
+        res.end();
+      } else {
+        res.status(503).json({ error: `Failed to answer question: ${msg}` });
+      }
       return;
     }
 
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
-    res.setHeader("Cache-Control", "no-cache");
-    res.setHeader("Connection", "keep-alive");
-    res.setHeader("X-Accel-Buffering", "no");
-    res.setHeader("X-Citations", JSON.stringify(citations));
-    res.flushHeaders();
+    if (wantsNdjson) {
+      await send({ type: "sources", sources: citations });
+    } else {
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.setHeader("X-Citations", JSON.stringify(citations));
+      res.flushHeaders();
+    }
 
     let answer = "";
     let status: "interrupted" | "error" | null = null;
@@ -468,10 +504,12 @@ app.post(
       for await (const token of tokens) {
         if (controller.signal.aborted) break;
         answer += token;
-        if (!res.write(token)) await drainOrClose(res);
+        if (wantsNdjson) await send({ type: "token", text: token });
+        else if (!res.write(token)) await drainOrClose(res);
         if (controller.signal.aborted) break;
       }
       if (controller.signal.aborted) status = "interrupted";
+      else if (wantsNdjson) await send({ type: "done" });
     } catch (e) {
       if (controller.signal.aborted) {
         status = "interrupted";
@@ -479,7 +517,8 @@ app.post(
         status = "error";
         msg = e instanceof Error ? e.message : String(e);
         console.error(`[answer] conversation ${conversation.id}: ${msg}`);
-        res.write(`\n\n[generation error: ${msg}]`);
+        if (wantsNdjson) await send({ type: "error", message: `Generation failed: ${msg}` });
+        else res.write(`\n\n[generation error: ${msg}]`);
       }
     } finally {
       try {

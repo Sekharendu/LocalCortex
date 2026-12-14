@@ -18,7 +18,7 @@ import {
   SpaceIcon,
   TrashIcon,
 } from "./Icons";
-import { Search,  PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
@@ -45,7 +45,8 @@ function useHealth(): Health | "unreachable" | null {
   return health;
 }
 
-function HealthStatus() {
+// Green: everything up. Yellow: some services down. Red: API unreachable or all three down.
+function HealthStatus({ compact = false }: { compact?: boolean }) {
   const health = useHealth();
   if (health === null) return null;
   const down =
@@ -53,18 +54,35 @@ function HealthStatus() {
       ? ["API"]
       : (["ollama", "qdrant", "postgres"] as const).filter((k) => !health[k]).map((k) => k[0].toUpperCase() + k.slice(1));
   const ok = down.length === 0;
+  const level = ok ? "ok" : health === "unreachable" || down.length === 3 ? "error" : "down";
+  const label = ok ? "All services running" : `${down.join(", ")} unreachable`;
+  if (compact) {
+    return (
+      <span className="health health-compact" role="status" aria-label={label} title={label}>
+        <span className={`health-dot ${level}`} />
+      </span>
+    );
+  }
   return (
     <div className="health" role="status" title={ok ? "Ollama, Qdrant and Postgres are reachable" : `Unreachable: ${down.join(", ")}`}>
-      <span className={ok ? "health-dot ok" : "health-dot down"} />
-      {ok ? "All services running" : `${down.join(", ")} unreachable`}
+      <span className={`health-dot ${level}`} />
+      {label}
     </div>
   );
 }
 
-function FilesButton() {
+export function FilesButton({ compact = false }: { compact?: boolean }) {
   const { spaceId, documents, loaded, uploads, setPanelOpen } = useDocuments();
   const indexing = uploads.some((u) => u.spaceId === spaceId && (u.status === "indexing" || u.status === "queued"));
   if (!spaceId) return null;
+  if (compact) {
+    const label = indexing ? "Files in this Space (indexing…)" : loaded ? `Files in this Space (${documents.length})` : "Files in this Space";
+    return (
+      <button className="icon-btn" onClick={() => setPanelOpen(true)} aria-label={label} title={label}>
+        {indexing ? <span className="spinner spinner-sm" aria-hidden="true" /> : <LibraryIcon width={18} height={18} />}
+      </button>
+    );
+  }
   return (
     <button className="docs-btn" onClick={() => setPanelOpen(true)}>
       <LibraryIcon width={16} height={16} />
@@ -305,19 +323,18 @@ interface SidebarProps {
 type SpaceDelete = { space: Space; chats: number; documents: number };
 
 export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpen, onToggleOpen, onNavigate, onNewSpace, setDisplaySearchBox }: SidebarProps) {
-
-useEffect(()=>{
-  const onKey = (e:globalThis.KeyboardEvent)=>{
-    if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()=="k") {
-      e.preventDefault();
-      setDisplaySearchBox();
+  useEffect(()=>{
+    const onKey = (e:globalThis.KeyboardEvent)=>{
+      if((e.ctrlKey || e.metaKey) && e.key.toLowerCase()=="k") {
+        e.preventDefault();
+        setDisplaySearchBox();
+      }
     }
-  }
-  window.addEventListener("keydown",onKey);
-  return ()=>{
-    window.removeEventListener("keydown", onKey);
-  }
-},[])
+    window.addEventListener("keydown",onKey);
+    return ()=>{
+      window.removeEventListener("keydown", onKey);
+    }
+  },[])
   const { spaces, chats, remove, renameSpace, removeSpace, setNotice } = useChat();
   const [views, setViews] = useState<Record<string, ChatListView>>(() => load(VIEWS_KEY, {}));
   const [collapsed, setCollapsed] = useState<string[]>(() => load(COLLAPSED_KEY, []));
@@ -377,12 +394,31 @@ useEffect(()=>{
   }
 
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  // The rail's new-chat button targets the Space you're in, else the first one.
+  const railSpace = spaces.find((s) => s.id === activeSpaceId) ?? spaces[0];
+  const railSpaceId = railSpace?.id;
+  const railSpaceName = railSpace?.name ?? "";
   if (!sidebarOpen && !open) {
     return (
       <aside className="sidebar rail" aria-label="Spaces and chats">
+        <a className="rail-brand" href="/" onClick={(e) => inApp(e, () => onNavigate("/"))} aria-label="LocalCortex home" title="LocalCortex">
+          <span className="brand-mark" aria-hidden="true" />
+        </a>
         <button className="icon-btn" onClick={onToggleOpen} aria-label="Expand sidebar" title="Expand sidebar">
           <PanelLeftOpen/>
         </button>
+        {railSpaceId && (
+          <button className="icon-btn" onClick={() => onNavigate(spacePath(railSpaceId))} aria-label={`New chat in ${railSpaceName}`} title={`New chat in ${railSpaceName}`}>
+            <SquarePen size={18} />
+          </button>
+        )}
+        <button className="icon-btn" onClick={setDisplaySearchBox} aria-label="Search chats" title="Search chats (Ctrl+K)">
+          <Search size={18} />
+        </button>
+        <div className="rail-foot">
+          <FilesButton compact />
+          <HealthStatus compact />
+        </div>
       </aside>
     );
   }
@@ -394,15 +430,17 @@ useEffect(()=>{
             <span className="brand-mark" aria-hidden="true" />
             LocalCortex
           </a>
-          <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
-            <CloseIcon />
-          </button>
-          <button className ="icon-btn" aria-label="Search Chats" title="Search Chats" onClick={setDisplaySearchBox}>
-            <Search/>
-          </button>
-          <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
-             <PanelLeftClose/>
-          </button>
+          <div className="sidebar-head-actions">
+            <button className="icon-btn" aria-label="Search chats" title="Search chats (Ctrl+K)" onClick={setDisplaySearchBox}>
+              <Search size={18} />
+            </button>
+            <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
+              <PanelLeftClose size={18} />
+            </button>
+            <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         <button className="new-chat" onClick={onNewSpace}>

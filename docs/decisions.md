@@ -163,3 +163,13 @@ Direction: the web UI may use `lucide-react` for icons. Existing hand-written SV
 Reason: the user prefers a ready-made icon set for new UI (search, sidebar toggle) over drawing SVGs by hand.
 
 Alternatives: keep inline SVG only (the previous rule). lucide-react icons are bundled at build time and need no network, so the app still works offline.
+
+## 2026-12-10 — Files panel opens from the Files button, docked, closes with ✕
+
+Status: approved by the user.
+
+Direction: the Documents panel opens when the user clicks Files in the Space and closes only with its ✕ button. When open it is a docked card in a third grid column (260 px), not a sliding sheet with a backdrop.
+
+Reason: the user wants the files beside the chat while working, without a modal covering the screen, but not taking space when unused.
+
+Alternatives: always-open panel on chat screens (the original redesign plan, screen 06; dropped as taking space permanently); keep the sliding sheet with backdrop and Escape (the old behaviour).
