@@ -430,15 +430,17 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
             <span className="brand-mark" aria-hidden="true" />
             LocalCortex
           </a>
-          <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
-            <CloseIcon />
-          </button>
-          <button className ="icon-btn" aria-label="Search Chats" title="Search Chats" onClick={setDisplaySearchBox}>
-            <Search/>
-          </button>
-          <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
-             <PanelLeftClose/>
-          </button>
+          <div className="sidebar-head-actions">
+            <button className="icon-btn" aria-label="Search chats" title="Search chats (Ctrl+K)" onClick={setDisplaySearchBox}>
+              <Search size={18} />
+            </button>
+            <button className="icon-btn sidebar-desktop" onClick={onToggleOpen} aria-label="Collapse sidebar" title="Collapse sidebar">
+              <PanelLeftClose size={18} />
+            </button>
+            <button className="icon-btn drawer-close" onClick={onClose} aria-label="Close sidebar">
+              <CloseIcon />
+            </button>
+          </div>
         </div>
 
         <button className="new-chat" onClick={onNewSpace}>

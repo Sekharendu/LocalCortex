@@ -104,6 +104,26 @@ button:disabled {
   grid-template-columns: 56px 1fr 332px;
 }
 
+/* Sidebar open/close: the sidebar column slides between 56px and full width and the
+   chat moves with it. While it grows, the open sidebar's contents keep their full
+   width and are clipped, so text is revealed rather than squeezed. */
+@media (min-width: 768px) {
+  .app {
+    transition: grid-template-columns 220ms var(--ease);
+  }
+  .sidebar {
+    overflow: hidden;
+  }
+  .sidebar:not(.rail) > * {
+    width: calc(var(--sidebar-w) - 17px); /* 8px padding each side + 1px border */
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app {
+    transition: none;
+  }
+}
+
 .main {
   position: relative;
   display: flex;
@@ -252,6 +272,13 @@ button:disabled {
 
 .drawer-close {
   display: none;
+}
+
+/* Search + collapse grouped on the right of the header, not spread across it. */
+.sidebar-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .new-chat {
