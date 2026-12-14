@@ -36,9 +36,8 @@ services:
       start_period: 30s
     restart: unless-stopped
     # NOTE: Ollama models are NOT baked into the base image. After `docker compose up -d`
-    # and the ollama container is healthy, pull the two models the RAG pipeline needs:
+    # and the ollama container is healthy, pull the embedding model the RAG pipeline needs:
     #   docker exec -it local-rag-ollama ollama pull nomic-embed-text
-    #   docker exec -it local-rag-ollama ollama pull llama3
     # Pulls are persisted to the ollama_data volume so you only do this once per machine.
 
   postgres:
@@ -67,21 +66,49 @@ services:
   # Without the profile, only the three services above start (the development setup).
 
   models:
-    # One-shot: pulls the two models into the ollama volume (skipped quickly once present).
+    # One-shot: pulls the embedding model into the ollama volume (skipped quickly once present).
     image: ollama/ollama:latest
     profiles: [app]
     environment:
       OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text && ollama pull llama3"]
+    entrypoint: ["/bin/sh", "-c", "ollama pull nomic-embed-text"]
     depends_on:
       ollama:
         condition: service_healthy
+    restart: "no"
+
+  reranker-model:
+    # One-shot: downloads the int8 bge-reranker-v2-m3 (~570 MB, pinned commit; same file as
+    # the one evaluated, sha256 912fc121...) into the reranker_model volume. Skipped once present.
+    image: alpine:3.20
+    profiles: [app]
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        d=/models/bge-reranker-v2-m3
+        [ -f $$d/onnx/model_int8.onnx ] && exit 0
+        b=https://huggingface.co/onnx-community/bge-reranker-v2-m3-ONNX/resolve/6f5ff65298512715a1e669753bc754d2bc8f367b
+        mkdir -p $$d/onnx
+        for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.json; do wget -qO $$d/$$f $$b/$$f; done
+        wget -qO $$d/onnx/model_int8.onnx.part $$b/onnx/model_int8.onnx
+        mv $$d/onnx/model_int8.onnx.part $$d/onnx/model_int8.onnx
+    volumes:
+      - reranker_model:/models
     restart: "no"
 
   api:
     build: { context: ., target: api }
     profiles: [app]
     environment:
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      # Local reranker (default on); "off" disables it, "cloudflare" uses the hosted one.
+      RERANK_BACKEND: ${RERANK_BACKEND:-local}
+      RERANK_MODEL_DIR: /models/bge-reranker-v2-m3
+      RAG_PROFILE: ${RAG_PROFILE:-new}
+      CLOUDFLARE_GEN_TIMEOUT_MS: ${CLOUDFLARE_GEN_TIMEOUT_MS:-180000}
       OLLAMA_URL: http://ollama:11434
       QDRANT_URL: http://qdrant:6333
       # Its own collection, so it never mixes with the one `pnpm dev` uses (`rag`).
@@ -92,12 +119,15 @@ services:
     volumes:
       # Document records live here, not in ./data, so they stay with this setup.
       - app_state:/app/state
+      - reranker_model:/models:ro
     depends_on:
       qdrant:
         condition: service_healthy
       postgres:
         condition: service_healthy
       models:
+        condition: service_completed_successfully
+      reranker-model:
         condition: service_completed_successfully
     restart: unless-stopped
 
@@ -116,3 +146,4 @@ volumes:
   ollama_data:
   postgres_data:
   app_state:
+  reranker_model:

@@ -4,40 +4,94 @@ import { useDocuments } from "../state/documents";
 import { Composer } from "./Composer";
 import { ArrowDownIcon } from "./Icons";
 import { ErrorLine, LiveAnswer, MessageView } from "./Message";
+import {relativeDate, Elapsed} from "./DocumentsPanel"
+import { FileIcon } from "./Icons";
 
 const BUSY_ELSEWHERE = "Answering in another chat…";
 // Within this many pixels of the bottom counts as "reading the latest".
 const STICK_THRESHOLD = 80;
 
-export function EmptyState({ onSend }: { onSend(content: string): void }) {
-  const { stream } = useChat();
+export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(content: string, model: string): void }) {
+  const { stream, models, model, setModel } = useChat();
   const docs = useDocuments();
-  const noDocuments = docs.loaded && docs.documents.length === 0;
+  const spaceUploads = docs.uploads.filter((u) => u.spaceId === docs.spaceId && (u.status === "queued" || u.status === "indexing"));
+  const noDocuments = docs.loaded && docs.documents.length === 0 && spaceUploads.length === 0;
   return (
     <div className="empty">
-      <div className="empty-inner">
-        <h1>What do you want to know?</h1>
+      <div className="empty-inner new-chat-intro">
+        <p className="new-chat-greeting">{spaceName}</p>
+        <h1>Explore your <span>documents</span></h1>
+        <Composer
+          onSend={(content) => onSend(content, model)}
+          disabledReason={stream ? BUSY_ELSEWHERE : null}
+          focusKey={`new-${spaceName}`}
+          models={models}
+          model={model}
+          onModelChange={setModel}
+        />
         {noDocuments ? (
           <p className="empty-sub">
-            There's nothing to search yet.{" "}
+            This Space has no files yet, so answers have nothing to draw on.{" "}
             <button className="link-btn" onClick={() => docs.setPanelOpen(true)}>
-              Add a document
+              Add files
             </button>{" "}
             to get started.
           </p>
         ) : (
-          <p className="empty-sub">Answers come from your documents, on this machine.</p>
-        )}
-        <Composer onSend={onSend} disabledReason={stream ? BUSY_ELSEWHERE : null} focusKey="new" />
+          <div>
+            <section className="space-files">
+              <div className="space-files-head">
+                <span>Files in this Space · {docs.documents.length}</span>
+                <button className="link-btn" onClick={() => docs.setPanelOpen(true)}>Add files</button>
+              </div>
+              <ul className="space-files-list">
+                {spaceUploads.map((m)=>(
+                  <li key={m.key}>
+                    <FileIcon width={14} height={14} />
+                    <span className="name" title={m.file.name}>{m.file.name}</span>
+                    <span className="meta indexing">{m.status === "queued" ? "Waiting…" : <>Indexing · {m.startedAt !== undefined && <Elapsed since={m.startedAt} />}</>}</span>
+                   </li> 
+                ))}
+                {docs.documents.slice(0, 5).map((d) => (
+                  <li key={d.id}>
+                    <FileIcon width={14} height={14} />
+                    <span className="name" title={d.source}>{d.source}</span>
+                    <span className="meta">{d.chunkCount} chunks · {relativeDate(d.ingestedAt)}</span>
+                  </li>
+                ))}
+                
+                {docs.documents.length > 5 && (
+                  <li className="more">
+                    <button  className="link-btn" onClick={() => docs.setPanelOpen(true)}>
+                      +{docs.documents.length - 5} more 
+                    </button>
+                  </li>
+                )}
+              </ul>
+            </section>
+              <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
+            </div>
+        )
+        }
       </div>
     </div>
   );
 }
 
 export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
-  const { conversations, loadState, loadError, stream, failures, send, retry, stop, open } = useChat();
+  const { conversations, loadState, loadError, stream, failures, send, retry, actOnStream, open, models, model: lastPicked, setModel } = useChat();
   const conversation = conversations[id];
   const live = stream?.conversationId === id ? stream : null;
+
+  // A chat keeps answering with the model of its last answer until the user picks another.
+  const [picked, setPicked] = useState<string | null>(null);
+  const lastAnswerModel = conversation?.messages.findLast((m) => m.role === "assistant" && m.model)?.model ?? null;
+  const known = (key: string | null) => (key && (models.length === 0 || models.some((m) => m.key === key)) ? key : null);
+  const model = known(picked) ?? known(lastAnswerModel) ?? lastPicked;
+  const pickModel = (key: string) => {
+    setPicked(key);
+    setModel(key);
+  };
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -112,17 +166,18 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
     <>
       <div className="thread" ref={scrollRef} onScroll={onScroll}>
         <div className="thread-inner">
-          {messages.map((m) => (
+          {messages.map((m, i) => (
             <MessageView
               key={m.id}
               message={m}
-              onRetry={!live && !failure && m === last && m.status === "error" ? () => retry(id) : undefined}
+              onRetry={!live && !failure && m === last && m.status === "error" ? () => retry(id, model) : undefined}
+              prevMessage={i>=1?messages[i-1]:undefined}
             />
           ))}
           {live && <LiveAnswer stream={live} />}
           {failure && !live && (
             <div className="turn turn-assistant">
-              <ErrorLine text={failure} onRetry={() => retry(id)} />
+              <ErrorLine text={failure} onRetry={() => retry(id, model)} />
             </div>
           )}
         </div>
@@ -134,13 +189,16 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
           </button>
         )}
         <Composer
-          onSend={(content) => void send(id, content)}
-          onStop={stop}
-          streaming={live !== null}
+          onSend={(content) => void send(id, content, model)}
+          onStreamAction={actOnStream}
+          streamPhase={live?.phase}
           disabledReason={stream && !live ? BUSY_ELSEWHERE : null}
           focusKey={id}
+          models={models}
+          model={model}
+          onModelChange={pickModel}
         />
-        <p className="disclaimer">Answers are grounded in your documents and can still be wrong.</p>
+        <p className="disclaimer">Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong.</p>
       </div>
     </>
   );

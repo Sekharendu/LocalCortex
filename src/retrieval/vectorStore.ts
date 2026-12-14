@@ -8,6 +8,44 @@ const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
 
 const client = new QdrantClient({ url: QDRANT_URL, checkCompatibility: false });
 
+/** Undefined is unrestricted; an empty allowlist deliberately matches nothing. A Space
+ * id limits the search to that Space's chunks (payload.spaceId). */
+function documentFilter(ids: string[] | undefined, spaceId?: string) {
+  const must: Record<string, unknown>[] = [];
+  if (ids !== undefined) must.push({ key: "documentId", match: { any: ids } });
+  if (spaceId !== undefined) must.push({ key: "spaceId", match: { value: spaceId } });
+  return must.length ? { filter: { must } } : {};
+}
+
+/** Request-local, payload-only catalog. A hard ceiling bounds both memory and work;
+ * exceeding it is an infrastructure error, never an incomplete identity decision. */
+export async function documentHeaders(collection: string, spaceId?: string): Promise<ChunkPayload[]> {
+  const out: ChunkPayload[] = [];
+  let offset: string | number | null | undefined;
+  try {
+    do {
+      const page = await client.scroll(collection, {
+        limit: 128, offset,
+        filter: { must: [{ key: "chunkIndex", match: { value: 0 } }, ...(spaceId !== undefined ? [{ key: "spaceId", match: { value: spaceId } }] : [])] },
+        with_payload: ["documentId", "source", "text", "section", "chunkIndex", "spaceId"], with_vector: false,
+      });
+      for (const point of page.points) {
+        if (point.payload) {
+          const payload = point.payload as unknown as ChunkPayload;
+          if (payload.text.length > 65536 || (payload.section?.length ?? 0) > 65536 || payload.source.length > 4096)
+            throw new Error("Document header exceeds catalog payload bound");
+          out.push(payload);
+          if (out.length > 4096) throw new Error("Document scope catalog exceeds 4096 headers");
+        }
+      }
+      offset = page.next_page_offset as typeof offset;
+    } while (offset !== null && offset !== undefined);
+    return out;
+  } catch (e) {
+    throw new CollectionError(`Failed to read document scope catalog '${collection}'`, { cause: e });
+  }
+}
+
 /** Named-vector field names used on every point -- dense (Ollama embedding) and sparse
  * (BM25-ish, see sparse.ts). Named vectors (rather than a single unnamed default) are
  * what let one Qdrant point carry both and one query fuse across them. */
@@ -34,9 +72,14 @@ export interface SearchOptions {
   scoreThreshold?: number;
   /** Only search chunks of this document. */
   documentId?: string;
+  documentIds?: string[];
+  /** Only search chunks of this Space. */
+  spaceId?: string;
 }
 
 export interface HybridSearchOptions {
+  documentIds?: string[];
+  spaceId?: string;
   limit?: number;
   /** Candidates each of the dense/sparse prefetches ranks before fusion. Defaults to
    * max(20, limit * 4) -- Qdrant recommends prefetching meaningfully more than the
@@ -76,6 +119,7 @@ export async function ensureCollection(name: string): Promise<void> {
       vectors: { [DENSE_VECTOR_NAME]: { size: embedConfig.dim, distance: "Cosine" } },
       sparse_vectors: { [SPARSE_VECTOR_NAME]: { modifier: "idf" } },
     });
+    await ensureSpaceIndex(name);
   } catch (e) {
     throw new CollectionError(`Failed to ensure collection '${name}'`, { cause: e });
   }
@@ -109,12 +153,28 @@ export async function upsertChunks(collection: string, chunks: ChunkPoint[]): Pr
     },
     payload: c.payload as unknown as Record<string, unknown>,
   }));
+  // Batched: Qdrant refuses request bodies over 32 MB by default, and one 768-dim point with
+  // its sparse vector and text is ~9-10 KB of JSON, so a single request failed above ~3,100
+  // chunks (300-page filings). If a later batch fails, the batches already written are deleted
+  // (best effort) so a failed ingest never leaves a half-saved document behind.
+  let written = 0;
   try {
-    await client.upsert(collection, { points, wait: true });
+    for (let i = 0; i < points.length; i += UPSERT_BATCH_SIZE) {
+      const batch = points.slice(i, i + UPSERT_BATCH_SIZE);
+      await client.upsert(collection, { points: batch, wait: true });
+      written += batch.length;
+    }
   } catch (e) {
+    if (written > 0) {
+      const ids = points.slice(0, written).map((p) => p.id);
+      await client.delete(collection, { points: ids, wait: true }).catch(() => undefined);
+    }
     throw new CollectionError(`Failed to upsert ${points.length} chunks into '${collection}'`, { cause: e });
   }
 }
+
+/** Points per Qdrant upsert request; 256 points is ~2.5 MB of JSON, far under the 32 MB limit. */
+export const UPSERT_BATCH_SIZE = 256;
 
 /**
  * Dense-only search: nearest neighbors of `queryVector` on the `dense` named vector,
@@ -127,7 +187,7 @@ export async function upsertChunks(collection: string, chunks: ChunkPoint[]): Pr
 export async function searchSimilar(
   collection: string,
   queryVector: number[],
-  { limit = 5, scoreThreshold = 0.7, documentId }: SearchOptions = {},
+  { limit = 5, scoreThreshold = 0.7, documentId, documentIds, spaceId }: SearchOptions = {},
 ): Promise<SearchMatch[]> {
   if (!Array.isArray(queryVector) || queryVector.length !== embedConfig.dim) {
     const got = Array.isArray(queryVector) ? queryVector.length : typeof queryVector;
@@ -145,7 +205,7 @@ export async function searchSimilar(
       score_threshold: scoreThreshold,// passing the threshold to the qdrant server-> to ignore the graph nodes and skip distance computations that falls below threshold.
       // Other opt was to bring all the relevant datas in the client side then filtering, but that will be less computatievely optimise. cuz we fetch all, bring all from server to client then throw the irrelevant ones off.
       with_payload: true,
-      ...(documentId ? { filter: { must: [{ key: "documentId", match: { value: documentId } }] } } : {}),
+      ...(documentFilter(documentId ? (documentIds === undefined ? [documentId] : documentIds.filter(id => id === documentId)) : documentIds, spaceId)),
     });
   } catch (e) {
     throw new CollectionError(`Failed to search '${collection}'`, { cause: e });
@@ -176,7 +236,7 @@ export async function hybridSearch(
   collection: string,
   denseVector: number[],
   sparseVector: SparseVector,
-  { limit = 5, prefetchLimit, weights, fusion = "rrf" }: HybridSearchOptions = {},
+  { limit = 5, prefetchLimit, weights, fusion = "rrf", documentIds, spaceId }: HybridSearchOptions = {},
 ): Promise<SearchMatch[]> {
   if (!Array.isArray(denseVector) || denseVector.length !== embedConfig.dim) {
     const got = Array.isArray(denseVector) ? denseVector.length : typeof denseVector;
@@ -187,11 +247,12 @@ export async function hybridSearch(
   }
   const effectivePrefetchLimit = prefetchLimit ?? Math.max(20, limit * 4);
 
-  const prefetch: { query: number[] | SparseVector; using: string; limit: number }[] = [
-    { query: denseVector, using: DENSE_VECTOR_NAME, limit: effectivePrefetchLimit },
+  const filter = documentFilter(documentIds, spaceId);
+  const prefetch = [
+    { query: denseVector as number[] | SparseVector, using: DENSE_VECTOR_NAME, limit: effectivePrefetchLimit, ...filter },
   ];
   if (sparseVector.indices.length > 0) {
-    prefetch.push({ query: sparseVector, using: SPARSE_VECTOR_NAME, limit: effectivePrefetchLimit });
+    prefetch.push({ query: sparseVector, using: SPARSE_VECTOR_NAME, limit: effectivePrefetchLimit, ...filter });
   }
   // Weights only make sense when there are two prefetches to weigh against each other;
   // a lone dense prefetch (sparse query was empty) just needs plain unweighted fusion.
@@ -206,6 +267,7 @@ export async function hybridSearch(
   try {
     hits = await client.query(collection, {
       prefetch,
+      ...filter,
       query: fusionQuery,
       limit,
       with_payload: true,
@@ -305,4 +367,48 @@ export async function documentIdCounts(collection: string): Promise<Map<string, 
     throw new CollectionError(`Failed to scan documentIds in '${collection}'`, { cause: e });
   }
   return counts;
+}
+
+/** Keyword index on payload.spaceId (tenant-style filtering). Idempotent; no-op without the collection. */
+export async function ensureSpaceIndex(collection: string): Promise<void> {
+  try {
+    if (!(await client.collectionExists(collection)).exists) return;
+    await client.createPayloadIndex(collection, { field_name: "spaceId", field_schema: "keyword", wait: true });
+  } catch (e) {
+    throw new CollectionError(`Failed to index spaceId in '${collection}'`, { cause: e });
+  }
+}
+
+/** Tags every point that has no spaceId yet with `spaceId` (pre-Space data). Returns how many. */
+export async function assignUnscopedPoints(collection: string, spaceId: string): Promise<number> {
+  const filter = { must: [{ is_empty: { key: "spaceId" } }] };
+  try {
+    if (!(await client.collectionExists(collection)).exists) return 0;
+    const { count } = await client.count(collection, { filter, exact: true });
+    if (count > 0) await client.setPayload(collection, { payload: { spaceId }, filter, wait: true });
+    return count;
+  } catch (e) {
+    throw new CollectionError(`Failed to assign unscoped points in '${collection}'`, { cause: e });
+  }
+}
+
+/** Number of points that have no spaceId yet. */
+export async function countUnscopedPoints(collection: string): Promise<number> {
+  try {
+    if (!(await client.collectionExists(collection)).exists) return 0;
+    const { count } = await client.count(collection, { filter: { must: [{ is_empty: { key: "spaceId" } }] }, exact: true });
+    return count;
+  } catch (e) {
+    throw new CollectionError(`Failed to count unscoped points in '${collection}'`, { cause: e });
+  }
+}
+
+/** Deletes every chunk of a Space. */
+export async function deleteBySpaceId(collection: string, spaceId: string): Promise<void> {
+  try {
+    if (!(await client.collectionExists(collection)).exists) return;
+    await client.delete(collection, { filter: { must: [{ key: "spaceId", match: { value: spaceId } }] }, wait: true });
+  } catch (e) {
+    throw new CollectionError(`Failed to delete spaceId='${spaceId}' from '${collection}'`, { cause: e });
+  }
 }
