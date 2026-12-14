@@ -1,5 +1,7 @@
 // Mirrors the API's shapes (src/conversationStore.ts, src/types.ts on the server).
 
+export type stepName = "rewrite" | "search" | "rerank" | "context" | "generate";
+
 export interface Citation {
   source: string;
   page?: number;
@@ -67,3 +69,12 @@ export interface AnswerModel {
 
 /** What the loader can read (src/ingest/loader.ts SUPPORTED_EXTENSIONS). */
 export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".pdf", ".docx"];
+
+
+export type StreamEvent =
+  | { type: "step"; step: stepName }
+  | { type: "sources"; sources: Citation[] }
+  | { type: "token"; text: string }
+  | { type: "error"; message: string }
+  | { type: "done" };
+

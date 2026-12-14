@@ -164,12 +164,30 @@ export function App() {
 
       <main className="main">
         <header className="topbar">
-          <button className="icon-btn" onClick={() => setDrawerOpen(true)} aria-label="Open sidebar">
+          <button className="icon-btn topbar-mobile" onClick={() => setDrawerOpen(true)} aria-label="Open sidebar">
             <MenuIcon />
           </button>
-          <span className="topbar-title">{title ?? "LocalCortex"}</span>
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              {conversation ? (
+                <>
+                  <li>
+                    <button className="breadcrumb-link" onClick={() => navigate(spacePath(conversation.spaceId))} title={`New chat in ${space?.name ?? "this Space"}`}>
+                      {space?.name ?? "Space"}
+                    </button>
+                  </li>
+                  <li className="breadcrumb-sep" aria-hidden="true">/</li>
+                  <li className="breadcrumb-current" aria-current="page" title={conversation.title}>
+                    {conversation.title}
+                  </li>
+                </>
+              ) : (
+                <li className="breadcrumb-current" aria-current="page">{space?.name ?? "LocalCortex"}</li>
+              )}
+            </ol>
+          </nav>
           <button
-            className="icon-btn"
+            className="icon-btn topbar-mobile"
             onClick={() => navigate(spaceId ? spacePath(spaceId) : "/")}
             aria-label="New chat"
             disabled={!spaceId}
