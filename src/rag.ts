@@ -7,9 +7,11 @@ import { countTokens } from "./generation/tokens.js";
 import { assembleContext } from "./retrieval/context.js";
 import { contextConfig, retrievalConfig, rewriteConfig, rerankConfig, answerSettings, answerConfig, type AnswerProfile } from "./config.js";
 import { rerank } from "./retrieval/reranker.js";
+import { rerankLocal } from "./retrieval/localReranker.js";
 import { expandAcronyms } from "./retrieval/acronyms.js";
 import type { Citation } from "./types.js";
 import { resolveDocumentScope, scopeQuestion, type DocumentScope } from "./retrieval/documentScope.js";
+import type { ModelKey } from "./generation/models.js";
 import { planSummary, prepareSummary, messageSetup, type SummarySetup } from "./summarise.js";
 
 export interface RetrieveForQuestionResult {
@@ -36,6 +38,11 @@ export interface AskOptions extends Omit<RetrieveOptions, "previousQuestion"> {
   temperature?: number;
   /** Cancels rewriting, reranking and generation, e.g. when the user presses Stop. */
   signal?: AbortSignal;
+  /** Called as each pipeline stage starts (rewrite, search, rerank, context, generate);
+   * the chat route turns these into live NDJSON "step" lines. */
+  onStep?(event: streamedStatus): void;
+  /** Answer model key (src/generation/models.ts); the default model when omitted. */
+  model?: ModelKey;
 }
 
 export interface AnswerResult {
@@ -75,6 +82,11 @@ function buildCitations(chunks: RetrievedChunk[]): Citation[] {
   return out;
 }
 
+export interface streamedStatus{
+  type: "step",
+  step:"rerank"|"search"|"rewrite"|"context"|"generate"
+}
+
 /**
  * Shared orchestrator prep: retrieve chunks for the question, build the prompt via
  * the prompt builder. Pulled out so the streaming and non-streaming variants of
@@ -87,59 +99,96 @@ export async function retrieveForQuestion(
   question: string,
   options: AskOptions = {},
 ): Promise<RetrieveForQuestionResult> {
-  const { history = [], signal, answerProfile, temperature: _temperature, promptVariant: requestedVariant, ...retrieveOptions } = options;
+  const { history = [], signal, answerProfile, onStep, temperature: _temperature, promptVariant: requestedVariant, model: _model, ...retrieveOptions } = options;
   const settings = answerSettings(answerProfile);
   const promptVariant = requestedVariant ?? settings.promptVariant;
+  const requestedTopK = retrieveOptions.topK;
   retrieveOptions.topK ??= settings.topK;
   signal?.throwIfAborted();
   const previousQuestion = [...history].reverse().find((m) => m.role === "user")?.content;
   const documentScope = retrieveOptions.documentScope ?? await resolveDocumentScope(
     scopeQuestion(question, history.filter(m => m.role === "user").map(m => m.content)),
     retrieveOptions.collection ?? retrievalConfig.collection,
+    retrieveOptions.spaceId,
   );
   retrieveOptions.documentScope = documentScope;
-  const finalTopK = retrieveOptions.topK ?? retrievalConfig.topK;
-  if (rerankConfig.enabled) retrieveOptions.topK = rerankConfig.candidateLimit;
+  const rerankBackend = rerankConfig.enabled ? rerankConfig.backend : "off";
+  // Local reranking: search top 20 -> blend -> top 10 (unless the caller asked for a k).
+  const finalTopK = rerankBackend === "local"
+    ? requestedTopK ?? rerankConfig.finalTopK
+    : retrieveOptions.topK ?? retrievalConfig.topK;
+  if (rerankBackend === "local") retrieveOptions.topK = Math.max(rerankConfig.candidateLimit, finalTopK);
+  else if (rerankBackend === "cloudflare") retrieveOptions.topK = 50;
   signal?.throwIfAborted();
   let chunks: RetrievedChunk[];
   let searchQuestion: string | undefined;
   if (documentScope.documentIds?.length === 0) {
     chunks = [];
   } else if (previousQuestion === undefined) {
+    onStep?.({
+      "type":"step",
+      "step": "search"
+    });
     chunks = await retrieve(question, retrieveOptions);
   } else {
     // A follow-up: search with its standalone form, gated like any first question. If
     // rewriting is off or fails, fall back to previous + current question with the
     // follow-up floor.
-    searchQuestion = rewriteConfig.enabled ? ((await rewriteFollowUp(history, question, signal)) ?? undefined) : undefined;
-    signal?.throwIfAborted();
+    if(rewriteConfig.enabled){
+      onStep?.({
+      "type":"step",
+      "step": "rewrite"
+      });
+      searchQuestion = (await rewriteFollowUp(history, question, signal)) ?? undefined;
+      signal?.throwIfAborted();
+    } 
+    
+  
+    onStep?.({
+      "type":"step",
+      "step": "search"
+    });
     chunks = searchQuestion
       ? await retrieve(searchQuestion, retrieveOptions)
       : await retrieve(question, { ...retrieveOptions, previousQuestion });
   }
   signal?.throwIfAborted();
-  if (rerankConfig.enabled && chunks.length > 0) {
+  if (rerankBackend !== "off" && chunks.length > 0) {
+    onStep?.({
+      "type":"step",
+      "step": "rerank"
+    });
     const rerankQuestion = searchQuestion
       ? expandAcronyms(searchQuestion)
       : previousQuestion?.trim()
         ? `${expandAcronyms(previousQuestion)}\n${expandAcronyms(question)}`
         : expandAcronyms(question);
-    chunks = await rerank(rerankQuestion, chunks, finalTopK, signal);
+    // Local failures keep the search order (logged); the hosted reranker's errors propagate.
+    chunks = rerankBackend === "local"
+      ? await rerankLocal(rerankQuestion, chunks, finalTopK, signal)
+      : await rerank(rerankQuestion, chunks, finalTopK, signal);
     signal?.throwIfAborted();
   }
   // The model still sees the user's own words plus the history. It reads the assembled
   // passages (whole small documents, or hits plus neighbours); citations still come from
   // the chunks retrieval returned.
-  const passages =
-    contextConfig.expand && chunks.length > 0
-      ? await assembleContext(chunks, {
+  let passages; 
+    if(contextConfig.expand && chunks.length > 0){
+      onStep?.({
+        "type": "step",
+        "step":'context'
+      });
+      passages = await assembleContext(chunks, {
           collection: retrieveOptions.collection ?? retrievalConfig.collection,
           budgetTokens: contextBudget(question, history, promptVariant, settings.numCtx),
           wholeMaxTokens: contextConfig.wholeDocMaxTokens,
           chunkedMaxTokens: settings.chunkedDocMaxTokens,
           titleChunk: contextConfig.titleChunk,
         })
-      : chunks;
+     }else 
+     {
+      passages = chunks;
+    }
   signal?.throwIfAborted();
   const prompt = buildPrompt(question, passages, history, promptVariant);
   const systemPrompt = systemForVariant(promptVariant);
@@ -189,7 +238,11 @@ export async function answerQuestion(
     return { answer: answer.trim(), chunks: [], citations: summary.citations };
   }
   const { prompt, systemPrompt, chunks } = await retrieveForQuestion(question, opts);
-  const answer = await generate(prompt, { signal: opts.signal, system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) });
+  opts.onStep?.({
+    "type":"step",
+    "step":"generate"
+  })
+  const answer = await generate(prompt, { signal: opts.signal, system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) });
   return { answer, chunks, citations: buildCitations(chunks) };
 }
 
@@ -216,8 +269,12 @@ export async function answerQuestionStream(
   const summary = await summarySetup(question, opts, true);
   if (summary) return summary;
   const { prompt, systemPrompt, chunks } = await retrieveForQuestion(question, opts);
+  opts.onStep?.({
+    "type":"step",
+    "step":"generate"
+  })
   return {
-    tokens: generateStream(prompt, opts.signal, { system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) }),
+    tokens: generateStream(prompt, opts.signal, { system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) }),
     citations: buildCitations(chunks),
   };
 }
@@ -233,8 +290,8 @@ async function summarySetup(question: string, opts: AskOptions, stream: boolean)
   if (opts.documentScope) return null;
   const collection = opts.collection ?? retrievalConfig.collection;
   opts.signal?.throwIfAborted();
-  const plan = await planSummary(question, opts.history ?? [], { collection });
+  const plan = await planSummary(question, opts.history ?? [], { collection, spaceId: opts.spaceId });
   if (!plan) return null;
   if (plan.kind === "message") return messageSetup(plan.text);
-  return prepareSummary(plan.doc, question, { collection, stream, signal: opts.signal });
+  return prepareSummary(plan.doc, question, { collection, stream, signal: opts.signal, model: opts.model });
 }
