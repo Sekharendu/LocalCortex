@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { AnswerModel } from "../types";
-import { CheckIcon, ChevronDownIcon, StopIcon } from "./Icons";
+import { CheckIcon, ChevronDownIcon, StopIcon, ArrowUpIcon } from "./Icons";
 
 interface ModelPickerProps {
   models: AnswerModel[];
@@ -148,7 +148,7 @@ export function Composer({ onSend, onStreamAction, streamPhase, disabledReason =
           </button>
         ) : (
           <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" title="Send (Enter)">
-            <span aria-hidden="true">↗</span>
+            <ArrowUpIcon width={16} height={16} aria-hidden="true"/>
           </button>
         )}
       </div>

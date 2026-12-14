@@ -9,9 +9,20 @@ export const answerConfig = {
 };
 const legacyDefaults = answerConfig.profile === "legacy";
 
+/**
+ * Reranking (docs/decisions.md, Nov 17): the search top 20 are scored by a cross-encoder
+ * and blended 50/50 with the search order; the top 10 go to context assembly.
+ * RERANK_BACKEND: "local" (default, int8 bge-reranker-v2-m3 in-process; falls back to search
+ * order if the model is missing), "cloudflare" (hosted bge-reranker-base, kept but off), "off".
+ * RERANK_ENABLED=0 is the same as "off".
+ */
+const rerankBackend = process.env.RERANK_ENABLED === "0" ? "off" : (process.env.RERANK_BACKEND ?? "local");
 export const rerankConfig = {
-  enabled: process.env.RERANK_ENABLED === "1",
-  candidateLimit: 50,
+  backend: rerankBackend as "local" | "cloudflare" | "off",
+  enabled: rerankBackend !== "off",
+  candidateLimit: Number(process.env.RERANK_CANDIDATES ?? 20),
+  finalTopK: Number(process.env.RERANK_TOP_K ?? 10),
+  modelDir: process.env.RERANK_MODEL_DIR ?? "X:/LocalCortex-rerank-test/model",
 };
 
 export const retrievalConfig = {

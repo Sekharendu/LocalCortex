@@ -99,7 +99,7 @@ Reason: three SEC filings with 3,178–3,505 chunks failed to ingest because one
 
 ## 2026-11-17 — Chosen direction: local reranker blend, top 10 chunks to the answer model
 
-Status: chosen by the user; **not implemented in the app**. Implementation still needs its own plan and approval.
+Status: chosen by the user; implementation plan approved on 2026-11-24 ("Go ahead") and implemented that day on branch `v2/local-reranker`; committed there on 2026-12-05 (not yet on `main`). In the app the reranker runs in the API process (Node, `@huggingface/transformers`, `src/retrieval/localReranker.ts`), on by default (`RERANK_BACKEND=local|cloudflare|off`); if the model is missing or scoring fails it logs and keeps the search order. Node scores equal the Python reference exactly on identical batches (int8 scores shift slightly with batch composition). App check, retrieval only (`scripts/compare-rerank.ts`, no Cloudflare calls): handbook 58 questions, gold chunk first 54 → 55; large corpus 55 questions, 49 → 53; top 5 and in-context unchanged (all found); 5 questions moved up, none down; ~4–5 s extra per question.
 
 Direction: hybrid search top 20 inside the scoped document(s) → local bge-reranker-v2-m3 (int8, 545 MB, CPU) scores the 20 → order by a 50/50 blend of search rank and reranker rank (each term 1/(60 + rank)) → send the top 10 to the answer model through the usual context assembly.
 
@@ -143,3 +143,33 @@ Reason: in the 100-question comparison (`eval/model-swap-20261122/REPORT.md`), G
 Alternatives: one collection per Space (rejected: more collections to manage, and a Space's sparse-term statistics would live apart); Postgres document table (deferred: the evaluation scripts would need porting); a single fixed model (rejected by the user).
 
 Known limit: hybrid search counts keyword rarity (IDF) over the whole collection, not per Space. The rank-based fusion (dense weighted 2:1) and the dense-only relevance check limit the effect.
+
+## 2026-11-23 — Full three-model answer run under a daily Neuron cap
+
+Status: requested by the user and started on 2026-11-23. The scheduled task is registered; the run is in progress.
+
+Direction: answer all 1,676 evaluation questions with Granite 4.0 Micro, GLM 4.7 Flash and Gemma 4 26B on Cloudflare. The questions are QASPER dev 610 + test 261 and ordinary PDFs dev 565 + test 240. Prompts are frozen first with the final-test setup (hybrid top 20 → local reranker blend 50/50 → top 10 → `selectPassages` / `buildPrompt`), so all three models answer identical text. Neuron cap: 10,000 on 2026-11-23 (UTC day). From then on, 5,000 per UTC day, run by the Windows scheduled task "LocalCortex full model run" at 06:00 IST (runs on wake if missed). A per-call ledger stops the runner before the day's cap. The cap is raised only when the user asks. Files and how to read them: `eval/full-model-run-20261123/README.md`; live status: `progress.md` there.
+
+Reason: the Nov 22 comparison used 100 questions; the user wants all of them measured. The free tier (10,000 Neurons a day) can't cover the ~92,000 the full run needs in one day.
+
+Alternatives: pay for one day of overage (~$1; not what the user asked); a smaller sample (rejected: the user wants all questions); a Claude-app scheduled task (rejected: needs the app open; Windows Task Scheduler needs only node and the network).
+
+## 2026-12-08 — Icon library allowed in the web UI
+
+Status: approved by the user.
+
+Direction: the web UI may use `lucide-react` for icons. Existing hand-written SVGs in `web/src/components/Icons.tsx` stay.
+
+Reason: the user prefers a ready-made icon set for new UI (search, sidebar toggle) over drawing SVGs by hand.
+
+Alternatives: keep inline SVG only (the previous rule). lucide-react icons are bundled at build time and need no network, so the app still works offline.
+
+## 2026-12-10 — Files panel opens from the Files button, docked, closes with ✕
+
+Status: approved by the user.
+
+Direction: the Documents panel opens when the user clicks Files in the Space and closes only with its ✕ button. When open it is a docked card in a third grid column (260 px), not a sliding sheet with a backdrop.
+
+Reason: the user wants the files beside the chat while working, without a modal covering the screen, but not taking space when unused.
+
+Alternatives: always-open panel on chat screens (the original redesign plan, screen 06; dropped as taking space permanently); keep the sliding sheet with backdrop and Escape (the old behaviour).

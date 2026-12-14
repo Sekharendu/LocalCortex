@@ -84,6 +84,13 @@ export async function* parseNdjsonStream(
 }
 
 
+// takes status as input and returns its appt. error message.
+export function cloudflareErrorMessage(status : number){
+  if(status === 429) return "Cloudflare's rate limit was reached. Wait a minute or pick another model. (HTTP 429)";
+  else if( status === 401 || status === 403 ) return `Cloudflare generation returned HTTP ${status} : check backend credentials and Workers AI permissions`; 
+  else return `Cloudflare generation returned HTTP ${status}`;
+}
+
 export interface GenerateOptions {
   system?: string;
   timeoutMs?: number;
@@ -162,8 +169,7 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
       if (!response.ok) {
         // Do not echo provider bodies: they may contain sensitive request data.
         await response.body?.cancel().catch(() => {});
-        const hint = response.status === 401 || response.status === 403 ? " (check backend credentials and Workers AI permissions)" : "";
-        throw new GenerationError(`Cloudflare generation returned HTTP ${response.status}${hint}`);
+        throw new GenerationError(cloudflareErrorMessage(response.status));
       }
       return response;
     },

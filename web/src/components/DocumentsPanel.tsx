@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useChat } from "../state/chat";
 import { useDocuments, type Upload } from "../state/documents";
 import { SUPPORTED_EXTENSIONS, type DocumentRecord } from "../types";
-import { AlertIcon, CheckIcon, CloseIcon, FileIcon, RetryIcon, TrashIcon, UploadIcon } from "./Icons";
+import { FileText } from "lucide-react";
+import { AlertIcon, CheckIcon, CloseIcon, RetryIcon, TrashIcon, UploadIcon } from "./Icons";
 import { ConfirmDialog } from "./Modal";
 
-function relativeDate(iso: string): string {
+export function relativeDate(iso: string): string {
   const then = new Date(iso);
   const now = new Date();
   const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -16,7 +17,7 @@ function relativeDate(iso: string): string {
   return then.toLocaleDateString(undefined, { day: "numeric", month: "short", year: then.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
-function Elapsed({ since }: { since: number }) {
+export function Elapsed({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
@@ -25,17 +26,17 @@ function Elapsed({ since }: { since: number }) {
   return <span className="tabular">{Math.max(0, Math.floor((now - since) / 1000))}s</span>;
 }
 
-function UploadRow({ upload }: { upload: Upload }) {
+export function UploadRow({ upload }: { upload: Upload }) {
   const { retryUpload, dismissUpload } = useDocuments();
   return (
     <li className={`doc-row upload-${upload.status}`}>
       <span className="doc-icon">
         {upload.status === "done" ? (
-          <CheckIcon width={16} height={16} />
+          <CheckIcon width={15} height={15} />
         ) : upload.status === "failed" ? (
-          <AlertIcon width={16} height={16} />
+          <AlertIcon width={15} height={15} />
         ) : (
-          <span className="spinner" aria-hidden="true" />
+          <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
         )}
       </span>
       <div className="doc-text">
@@ -43,10 +44,10 @@ function UploadRow({ upload }: { upload: Upload }) {
           {upload.file.name}
         </span>
         <span className="doc-meta">
-          {upload.status === "queued" && "Waiting…"}
+          {upload.status === "queued" && "Waiting · uploads run one at a time"}
           {upload.status === "indexing" && upload.startedAt !== undefined && (
             <>
-              Indexing… <Elapsed since={upload.startedAt} />
+              Indexing · <Elapsed since={upload.startedAt} />
             </>
           )}
           {upload.status === "done" && `Indexed · ${upload.chunkCount} chunks`}
@@ -65,32 +66,45 @@ function UploadRow({ upload }: { upload: Upload }) {
           </button>
         </div>
       )}
+      {/* Ingest is one request with no progress events, so the bar is indeterminate. */}
+      {upload.status === "indexing" && <span className="doc-progress" aria-hidden="true" />}
     </li>
   );
 }
 
-export function DocumentsPanel() {
+export function DocumentsPanel({ conversationId }: { conversationId: string | null }) {
   const { spaceId, documents, loaded, loadError, uploads: allUploads, setPanelOpen, refresh, enqueue, remove } = useDocuments();
-  const spaceName = useChat().spaces.find((s) => s.id === spaceId)?.name;
+  const chat = useChat();
+  const spaceName = chat.spaces.find((s) => s.id === spaceId)?.name;
   const uploads = allUploads.filter((u) => u.spaceId === spaceId);
   const [dragging, setDragging] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<DocumentRecord | null>(null);
+  // Only one row confirms at a time; `deletingId` stops a double click sending two requests.
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<{ all: File[]; dupes: string[] } | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const dialogOpen = pendingDelete !== null || duplicates !== null;
-  const dialogOpenRef = useRef(dialogOpen);
-  dialogOpenRef.current = dialogOpen;
+
+  // Citations carry the file name, not a document id, so two files with the same
+  // name would both show as cited.
+  const conversation = conversationId ? chat.conversations[conversationId] : undefined;
+  const streamCitations = chat.stream?.conversationId === conversationId ? chat.stream.citations : null;
+  const cited = useMemo(() => {
+    const names = new Set<string>();
+    for (const m of conversation?.messages ?? []) for (const c of m.citations ?? []) names.add(c.source);
+    for (const c of streamCitations ?? []) names.add(c.source);
+    return names;
+  }, [conversation, streamCitations]);
 
   useEffect(() => {
     void refresh();
-    const onKey = (e: KeyboardEvent) => {
-      // A confirm dialog handles its own Escape.
-      if (e.key === "Escape" && !dialogOpenRef.current) setPanelOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [refresh, setPanelOpen]);
+  }, [refresh]);
+
+  // A Space switch drops any half-open confirm.
+  useEffect(() => {
+    setConfirmingId(null);
+    setDeleteError(null);
+  }, [spaceId]);
 
   // Re-uploading makes a second copy (ingest isn't idempotent), so ask first.
   function add(files: File[]) {
@@ -107,21 +121,23 @@ export function DocumentsPanel() {
     add([...e.dataTransfer.files]);
   }
 
-  async function confirmDelete() {
-    if (!pendingDelete) return;
-    const doc = pendingDelete;
-    setPendingDelete(null);
+  async function confirmDelete(doc: DocumentRecord) {
+    if (deletingId) return;
+    setDeletingId(doc.id);
     const error = await remove(doc.id);
+    setDeletingId(null);
+    setConfirmingId(null);
     setDeleteError(error ? `Couldn't delete ${doc.source}: ${error}` : null);
   }
 
+  // Finished uploads disappear from the queue on their own; the refreshed list already has them.
+  const activeUploads = uploads.filter((u) => u.status !== "done" || !documents.some((d) => d.source === u.file.name));
+  const count = documents.length;
+
   return (
     <>
-      <div className="sheet-backdrop" onMouseDown={() => setPanelOpen(false)} />
       <aside
         className={dragging ? "sheet dragging" : "sheet"}
-        role="dialog"
-        aria-modal="true"
         aria-labelledby="docs-title"
         onDragOver={(e) => {
           e.preventDefault();
@@ -133,20 +149,28 @@ export function DocumentsPanel() {
         onDrop={onDrop}
       >
         <header className="sheet-head">
-          <div className="sheet-title">
-            <h2 id="docs-title">Files</h2>
-            {spaceName && <span className="sheet-sub">Only chats in {spaceName} search these</span>}
-          </div>
-          <button className="icon-btn" onClick={() => setPanelOpen(false)} aria-label="Close files">
-            <CloseIcon />
+          <h2 id="docs-title" className="sheet-title">
+            <span className="sheet-title-text">Files in {spaceName ?? "this Space"}</span>
+            {loaded && <span className="count-badge tabular">{count}</span>}
+          </h2>
+          <button className="icon-btn icon-btn-sm" onClick={() => setPanelOpen(false)} aria-label="Close files" title="Close">
+            <CloseIcon width={15} height={15} />
           </button>
         </header>
 
         <div className="sheet-body">
           <button className="dropzone" onClick={() => inputRef.current?.click()}>
-            <UploadIcon width={22} height={22} />
-            <span className="dropzone-title">{dragging ? "Drop to add" : "Drop files here or click to browse"}</span>
-            <span className="dropzone-sub">{SUPPORTED_EXTENSIONS.join(", ")} · up to 50 MB</span>
+            <UploadIcon width={18} height={18} />
+            <span className="dropzone-title">
+              {dragging ? (
+                "Drop to add"
+              ) : (
+                <>
+                  Drop files or <span className="dropzone-link">browse</span>
+                </>
+              )}
+            </span>
+            <span className="dropzone-sub">{SUPPORTED_EXTENSIONS.join("  ")}  ·  up to 50 MB</span>
           </button>
           <input
             ref={inputRef}
@@ -160,14 +184,6 @@ export function DocumentsPanel() {
             }}
           />
 
-          {uploads.length > 0 && (
-            <ul className="doc-list" aria-label="Uploads">
-              {uploads.map((u) => (
-                <UploadRow key={u.key} upload={u} />
-              ))}
-            </ul>
-          )}
-
           {deleteError && (
             <div className="error-line" role="alert">
               <AlertIcon width={16} height={16} />
@@ -175,7 +191,6 @@ export function DocumentsPanel() {
             </div>
           )}
 
-          <h3 className="group-label">Indexed{loaded && documents.length > 0 ? ` · ${documents.length}` : ""}</h3>
           {loadError && !loaded ? (
             <div className="error-line" role="alert">
               <AlertIcon width={16} height={16} />
@@ -184,49 +199,78 @@ export function DocumentsPanel() {
                 <RetryIcon width={14} height={14} /> Retry
               </button>
             </div>
-          ) : loaded && documents.length === 0 ? (
+          ) : loaded && documents.length === 0 && activeUploads.length === 0 ? (
             <p className="list-empty">No files in this Space yet. Drop a file above to start.</p>
           ) : (
-            <ul className="doc-list">
-              {documents.map((d) => (
-                <li key={d.id} className="doc-row">
-                  <span className="doc-icon">
-                    <FileIcon width={16} height={16} />
-                  </span>
-                  <div className="doc-text">
-                    <span className="doc-name" title={d.source}>
-                      {d.source}
+            <ul className="doc-list" aria-label="Files">
+              {documents.map((d) =>
+                confirmingId === d.id ? (
+                  <li
+                    key={d.id}
+                    className="doc-row doc-confirm"
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && !deletingId) setConfirmingId(null);
+                    }}
+                  >
+                    <span className="doc-icon">
+                      <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
                     </span>
-                    <span className="doc-meta">
-                      {d.chunkCount} chunks · {relativeDate(d.ingestedAt)}
+                    <div className="doc-text">
+                      <span className="doc-name" title={d.source}>
+                        {d.source}
+                      </span>
+                      <span className="doc-meta">
+                        {d.chunkCount} chunks · {cited.has(d.source) ? "cited in this chat" : relativeDate(d.ingestedAt)}
+                      </span>
+                      <span className="doc-confirm-bar">
+                        <span className="doc-meta">Delete this file?</span>
+                        <button className="doc-btn" autoFocus disabled={deletingId === d.id} onClick={() => setConfirmingId(null)}>
+                          Cancel
+                        </button>
+                        <button className="doc-btn doc-btn-danger" disabled={deletingId === d.id} onClick={() => void confirmDelete(d)}>
+                          {deletingId === d.id ? "Deleting…" : "Delete"}
+                        </button>
+                      </span>
+                    </div>
+                  </li>
+                ) : (
+                  <li key={d.id} className="doc-row">
+                    <span className="doc-icon">
+                      <FileText size={15} strokeWidth={1.75} aria-hidden="true" />
                     </span>
-                  </div>
-                  <div className="doc-actions">
-                    <button className="icon-btn icon-btn-sm" onClick={() => setPendingDelete(d)} aria-label={`Delete ${d.source}`} title="Delete">
-                      <TrashIcon width={15} height={15} />
-                    </button>
-                  </div>
-                </li>
+                    <div className="doc-text">
+                      <span className="doc-name" title={d.source}>
+                        {d.source}
+                      </span>
+                      <span className="doc-meta">
+                        {d.chunkCount} chunks · {cited.has(d.source) ? "cited in this chat" : relativeDate(d.ingestedAt)}
+                      </span>
+                    </div>
+                    <div className="doc-actions">
+                      <button
+                        className="icon-btn icon-btn-sm"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setConfirmingId(d.id);
+                        }}
+                        aria-label={`Delete ${d.source}`}
+                        title="Delete"
+                      >
+                        <TrashIcon width={15} height={15} />
+                      </button>
+                    </div>
+                  </li>
+                ),
+              )}
+              {activeUploads.map((u) => (
+                <UploadRow key={u.key} upload={u} />
               ))}
             </ul>
           )}
         </div>
-      </aside>
 
-      {pendingDelete && (
-        <ConfirmDialog
-          title="Delete document?"
-          confirmLabel="Delete"
-          danger
-          onConfirm={() => void confirmDelete()}
-          onCancel={() => setPendingDelete(null)}
-        >
-          <p>
-            <strong>{pendingDelete.source}</strong> will be removed from the index. Answers will stop using it; past
-            answers keep their text.
-          </p>
-        </ConfirmDialog>
-      )}
+        <p className="sheet-foot">Answers in this Space search every file listed here. Uploads run one at a time.</p>
+      </aside>
 
       {duplicates && (
         <ConfirmDialog

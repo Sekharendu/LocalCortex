@@ -7,6 +7,7 @@ import { Sidebar } from "./components/Sidebar";
 import { chatPath, spacePath, useRoute } from "./lib/route";
 import { useChat } from "./state/chat";
 import { useDocuments } from "./state/documents";
+import { ChatSearchModal } from "./components/SearchModal"
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -55,8 +56,10 @@ export function App() {
   const route = useRoute();
   const { conversationId, navigate } = route;
   const chat = useChat();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);// for mobile screen
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [newSpaceOpen, setNewSpaceOpen] = useState(false);
+  const [displaySearchBox, setDisplaySearchBox] = useState(false);
   const { refreshSpaces, refreshChats, open, create, send, setNotice, createSpace, spaces, spacesLoaded } = chat;
   const docs = useDocuments();
   const setDocsSpace = docs.setSpaceId;
@@ -145,25 +148,46 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={["app", !sidebarOpen && "sidebar-collapsed", docs.panelOpen && "with-files"].filter(Boolean).join(" ")}>
       <Sidebar
         activeSpaceId={spaceId}
         activeChatId={conversationId}
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
+        sidebarOpen = {sidebarOpen}
+        onToggleOpen = {()=>setSidebarOpen((status)=>!status)}
         onNavigate={navigate}
         onNewSpace={() => setNewSpaceOpen(true)}
+        setDisplaySearchBox={()=>setDisplaySearchBox(true)}
       />
       {drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} />}
 
       <main className="main">
         <header className="topbar">
-          <button className="icon-btn" onClick={() => setDrawerOpen(true)} aria-label="Open sidebar">
+          <button className="icon-btn topbar-mobile" onClick={() => setDrawerOpen(true)} aria-label="Open sidebar">
             <MenuIcon />
           </button>
-          <span className="topbar-title">{title ?? "LocalCortex"}</span>
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              {conversation ? (
+                <>
+                  <li>
+                    <button className="breadcrumb-link" onClick={() => navigate(spacePath(conversation.spaceId))} title={`New chat in ${space?.name ?? "this Space"}`}>
+                      {space?.name ?? "Space"}
+                    </button>
+                  </li>
+                  <li className="breadcrumb-sep" aria-hidden="true">/</li>
+                  <li className="breadcrumb-current" aria-current="page" title={conversation.title}>
+                    {conversation.title}
+                  </li>
+                </>
+              ) : (
+                <li className="breadcrumb-current" aria-current="page">{space?.name ?? "LocalCortex"}</li>
+              )}
+            </ol>
+          </nav>
           <button
-            className="icon-btn"
+            className="icon-btn topbar-mobile"
             onClick={() => navigate(spaceId ? spacePath(spaceId) : "/")}
             aria-label="New chat"
             disabled={!spaceId}
@@ -184,7 +208,7 @@ export function App() {
         {content}
       </main>
 
-      {docs.panelOpen && space && <DocumentsPanel />}
+      {docs.panelOpen && space && <DocumentsPanel conversationId={conversationId} />}
 
       {newSpaceOpen && (
         <NameDialog
@@ -193,6 +217,13 @@ export function App() {
           confirmLabel="Create Space"
           onSubmit={addSpace}
           onCancel={() => setNewSpaceOpen(false)}
+        />
+      )}
+      {displaySearchBox && (
+        <ChatSearchModal 
+          onClose={()=>setDisplaySearchBox(false)}
+          onNavigate={navigate}
+          
         />
       )}
     </div>
