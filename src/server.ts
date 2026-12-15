@@ -630,7 +630,7 @@ app.post(
 // ----- models --------------------------------------------------------------------
 app.get("/models", (_req, res) => {
   res.json({
-    models: Object.entries(ANSWER_MODELS).map(([key, m]) => ({ key, label: m.label, description: m.description, local: m.provider === "ollama" })),
+    models: Object.entries(ANSWER_MODELS).map(([key, m]) => ({ key, label: m.label, description: m.description })),
     default: DEFAULT_MODEL,
   });
 });

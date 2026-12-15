@@ -65,8 +65,6 @@ export interface AnswerModel {
   key: string;
   label: string;
   description: string;
-  /** Runs on this computer (Ollama): nothing is sent to Cloudflare. */
-  local?: boolean;
 }
 
 /** What the loader can read (src/ingest/loader.ts SUPPORTED_EXTENSIONS). */
