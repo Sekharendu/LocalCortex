@@ -183,3 +183,13 @@ Direction: the LocalCortex logo is a shooting star: a warm near-white head (`#F6
 Reason: the domain is localcortex.space and the user wanted the mark to read as space; a shooting star suggests an answer arriving out of the dark. It uses only colours the app already has.
 
 Alternatives: orbit-core marks, an eclipse, a ringed planet, a comet, a document planet, a keyhole sky and others (rejected across four rounds of sketches); the same star in oxblood (replaced by the app's gold at the user's request).
+
+## 2026-12-15 — One accent blend, one type scale, a 4 px spacing grid
+
+Status: approved by the user.
+
+Direction: every accented element uses the same gold → lavender blend, always gold on the left and lavender on the right (`--accent-gradient`: `#fbe6b4` → `#dfe1ff`, brighter than the old `#d2c5a8` / `#c8cbf1`). It fills the send and primary buttons, the headline word, links in answers, the live answer step, the indexing bar, and the borders of focused inputs and the drop zone. The message box border stays neutral grey (lighter while typing): the user found a gold outline on the chatbox too much. Where a browser can't draw a blend (the focus outline, selected text) or the element is too small to show one (dots), plain gold (`--accent`) stands in. Button labels are regular weight (400). Type is IBM Plex Sans in seven sizes (`--text-display` 32 … `--text-caption` 12; answers 16 px); mono is only for code and keyboard hints; Source Serif 4 is removed. Margins, padding and gaps sit on a 4 px scale (4, 8, 12, 16, 24, 32). The logo keeps its own colours.
+
+Reason: the user wanted both brand colours used together everywhere, like the "documents" headline, rather than each colour having its own job, in a brighter shade and always running in one direction; button text read too bold.
+
+Alternatives: sand for "you act" and lavender for "the model works" (rejected by the user); diagonal blend on the round send button (dropped for one direction everywhere); brightness steps A, B and D (C chosen; D faded toward white).
