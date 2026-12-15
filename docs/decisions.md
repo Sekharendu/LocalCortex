@@ -203,3 +203,11 @@ Direction: the expanded sidebar sits on two columns. Icons start 20 px from the 
 Reason: the user found it hard to tell Spaces from chats and to see where rows end. Chat titles started left of their Space's name, and rows ended at three different points. Date labels added a third kind of row between them.
 
 Alternatives: a close copy of the Claude desktop app's sidebar (rejected by the user: they wanted its clarity, not its look); keeping date groups as an option (removed at the user's request).
+
+## 2026-12-15 — Remove Llama 3 (local) as an answer model
+
+Status: requested by the user on 2026-12-15 ("remove the llama 3 from the main, and delete that stuff entirely"); removed by reverting `ac9c4e6` (history kept, not rewritten, at the user's choice).
+
+Direction: answers come only from the Cloudflare models again. The "Llama 3 (local)" option, its Ollama `/api/generate` streaming path, the `local` flag on `/models` and `tests/ollamaGeneration.test.ts` are gone. Ollama stays for embeddings (nomic-embed-text); the llama3 tokenizer still counts the context budget.
+
+Alternatives: rewrite `main`'s history to drop the commit (rejected by the user: force-pushing the shared branch would break branches and PRs built on it).

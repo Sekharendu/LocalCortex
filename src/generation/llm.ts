@@ -1,4 +1,4 @@
-import { answerConfig, embedConfig } from "../config.js";
+import { answerConfig } from "../config.js";
 import { C_SYSTEM_PROMPT } from "./promptVariants.js";
 import { GenerationError } from "../errors.js";
 import { answerModel, DEFAULT_MODEL, type ModelKey } from "./models.js";
@@ -7,13 +7,6 @@ export { PARTIAL_ANSWER_SYSTEM_PROMPT } from "./promptVariants.js";
 /** Cloudflare id of the default answer model. */
 export const GENERATION_MODEL = answerModel(DEFAULT_MODEL).id;
 const GEN_TIMEOUT_MS = Number(process.env.CLOUDFLARE_GEN_TIMEOUT_MS ?? 180_000);
-// Local llama3 on CPU is far slower than Cloudflare (on this laptop ~10 prompt tokens/s,
-// ~2.6 answer tokens/s), and the first call loads the model. For streams this is an idle
-// timeout: it restarts on every token, so a slow answer that is still writing is never cut.
-const OLLAMA_GEN_TIMEOUT_MS = Number(process.env.OLLAMA_GEN_TIMEOUT_MS ?? 600_000);
-// llama3's full window. The context budget (contextConfig.numCtx, ~5000 llama3 tokens incl.
-// the answer reserve) must fit, or Ollama silently drops the start of the prompt.
-const OLLAMA_NUM_CTX = 8192;
 
 // Baseline instructions are unchanged; the provider template keeps them in the system role.
 export const LEGACY_RAG_SYSTEM_PROMPT = `You are a strict retrieval-augmented assistant. You answer questions using ONLY the context provided in the user's prompt. You do not use any outside or general knowledge to answer questions.
@@ -90,6 +83,7 @@ export async function* parseNdjsonStream(
   }
 }
 
+
 // takes status as input and returns its appt. error message.
 export function cloudflareErrorMessage(status : number){
   if(status === 429) return "Cloudflare's rate limit was reached. Wait a minute or pick another model. (HTTP 429)";
@@ -136,61 +130,27 @@ function completion(value: unknown): Completion {
 function request(prompt: string, stream: boolean, opts: GenerateOptions) {
   opts.signal?.throwIfAborted();
   if (!prompt.trim()) throw new GenerationError("Generation requires a non-empty prompt");
-  const model = answerModel(opts.model);
-  const local = model.provider === "ollama";
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
   const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
-  if (!local) {
-    if (!accountId || !token) {
-      throw new GenerationError("Cloudflare generation requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN on the backend");
-    }
-    if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new GenerationError("CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal account ID");
+  if (!accountId || !token) {
+    throw new GenerationError("Cloudflare generation requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN on the backend");
   }
-  const timeoutMs = opts.timeoutMs ?? (local ? OLLAMA_GEN_TIMEOUT_MS : GEN_TIMEOUT_MS);
+  if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new GenerationError("CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal account ID");
+  const timeoutMs = opts.timeoutMs ?? GEN_TIMEOUT_MS;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) throw new GenerationError("Cloudflare generation timeout must be positive");
   if (opts.maxTokens !== undefined && (!Number.isInteger(opts.maxTokens) || opts.maxTokens < 1)) {
     throw new GenerationError("Generation output limit must be a positive integer");
   }
   const controller = new AbortController();
-  let timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   const signal = opts.signal ? AbortSignal.any([opts.signal, controller.signal]) : controller.signal;
   return {
     controller,
     signal,
-    local,
     dispose() { clearTimeout(timer); controller.abort(); },
-    /** Restart the timeout (local streams: progress was made). */
-    touch() { clearTimeout(timer); timer = setTimeout(() => controller.abort(), timeoutMs); },
     async fetch() {
-      if (local) {
-        // Ollama /api/generate applies llama3's chat template; aborting drops the
-        // connection, which cancels generation in Ollama.
-        const response = await fetch(`${embedConfig.url}/api/generate`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: model.id,
-            system: opts.system ?? RAG_SYSTEM_PROMPT,
-            prompt,
-            stream,
-            // Keep llama3 loaded between questions: a cold load takes minutes on this laptop.
-            keep_alive: process.env.OLLAMA_KEEP_ALIVE ?? "30m",
-            options: {
-              num_ctx: OLLAMA_NUM_CTX,
-              num_predict: opts.maxTokens ?? answerConfig.maxOutputTokens,
-              ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
-            },
-          }),
-          signal,
-        });
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => {});
-          const hint = response.status === 404 ? ` (pull it: docker exec local-rag-ollama ollama pull ${model.id})` : "";
-          throw new GenerationError(`Ollama generation returned HTTP ${response.status}${hint}`);
-        }
-        return response;
-      }
       // Messages API: Cloudflare applies each model's own chat template.
+      const model = answerModel(opts.model);
       const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -216,43 +176,19 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
   };
 }
 
-function generationFailure(error: unknown, caller: AbortSignal | undefined, timeout: AbortSignal, local = false): never {
-  const provider = local ? "Ollama" : "Cloudflare";
+function generationFailure(error: unknown, caller: AbortSignal | undefined, timeout: AbortSignal): never {
   // Cancellation is not a recoverable rewrite failure and must not start more work.
   if (caller?.aborted) throw new GenerationError("Generation cancelled");
-  if (timeout.aborted) throw new GenerationError(`${provider} generation timed out`);
+  if (timeout.aborted) throw new GenerationError("Cloudflare generation timed out");
   if (error instanceof GenerationError) throw error;
-  if (local) throw new GenerationError(`Ollama generation failed (is Ollama running at ${embedConfig.url}?)`);
   // Raw fetch/JSON errors can include URLs or response fragments; never propagate them.
   throw new GenerationError("Cloudflare generation failed while sending or reading the response");
-}
-
-/** A fetch body as an async iterable of byte chunks, for parseNdjsonStream. */
-async function* bodyChunks(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
-  const reader = body.getReader();
-  try {
-    for (;;) {
-      const part = await reader.read();
-      if (part.done) return;
-      yield part.value;
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
 }
 
 export async function generate(prompt: string, opts: GenerateOptions = {}): Promise<string> {
   const call = request(prompt, false, opts);
   try {
     const response = await call.fetch();
-    if (call.local) {
-      const body = (await response.json()) as GenerateResponse;
-      if (body.error) throw new GenerationError(`Ollama reported an error: ${body.error}`);
-      const text = typeof body.response === "string" ? body.response.trim() : "";
-      if (!text) throw new GenerationError("Ollama returned no generated text");
-      return text;
-    }
     const data = completion(await response.json());
     const content = data.choices?.[0]?.message?.content;
     const raw = typeof content === "string" ? content : typeof data.response === "string" ? data.response : "";
@@ -260,7 +196,7 @@ export async function generate(prompt: string, opts: GenerateOptions = {}): Prom
     if (!text) throw new GenerationError("Cloudflare returned no generated text");
     return text;
   } catch (error) {
-    return generationFailure(error, opts.signal, call.controller.signal, call.local);
+    return generationFailure(error, opts.signal, call.controller.signal);
   } finally {
     call.dispose();
   }
@@ -320,21 +256,6 @@ export async function* generateStream(
   let headDone = false;
   try {
     const response = await call.fetch();
-    if (call.local) {
-      if (!response.body) throw new GenerationError("Ollama returned no generation stream");
-      for await (const frame of parseNdjsonStream(bodyChunks(response.body))) {
-        call.touch();
-        if (frame.error) throw new GenerationError(`Ollama reported an error: ${frame.error}`);
-        if (frame.response) {
-          hasText ||= frame.response.trim().length > 0;
-          yield frame.response;
-        }
-        if (frame.done) { finished = true; break; }
-      }
-      if (!finished) throw new GenerationError("Ollama generation stream ended before completion");
-      if (!hasText) throw new GenerationError("Ollama returned no generated text");
-      return;
-    }
     if (!response.body || !response.headers.get("content-type")?.includes("text/event-stream")) {
       await response.body?.cancel().catch(() => {});
       throw new GenerationError("Cloudflare did not return an SSE generation stream");
@@ -382,7 +303,7 @@ export async function* generateStream(
     if (!headDone && head.trim() && !head.trimStart().startsWith("<think>")) { hasText = true; yield head; }
     if (!hasText) throw new GenerationError("Cloudflare returned no generated text");
   } catch (error) {
-    generationFailure(error, signal, call.controller.signal, call.local);
+    generationFailure(error, signal, call.controller.signal);
   } finally {
     call.dispose();
   }
