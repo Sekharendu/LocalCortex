@@ -193,3 +193,13 @@ Direction: every accented element uses the same gold → lavender blend, always 
 Reason: the user wanted both brand colours used together everywhere, like the "documents" headline, rather than each colour having its own job, in a brighter shade and always running in one direction; button text read too bold.
 
 Alternatives: sand for "you act" and lavender for "the model works" (rejected by the user); diagonal blend on the round send button (dropped for one direction everywhere); brightness steps A, B and D (C chosen; D faded toward white).
+
+## 2026-12-15 — Sidebar: two columns, Spaces over their chats, no date groups
+
+Status: approved by the user.
+
+Direction: the expanded sidebar sits on two columns. Icons start 20 px from the edge (New Space, each Space's folder, Files, the status dot) and every label starts at 48 px, so a chat title lines up under its Space's name. All rows end on one right edge. A Space row is an open or closed folder and the name in semibold white; clicking either shows or hides its chats (a new chat in the Space is the + button). Its chats have no icon, are regular weight in muted grey, and hang off a thin line dropped from the folder. The open chat is white on a lighter pill. Spaces are 16 px apart. The chat list is one list per Space, newest first; the "Today" / "Previous 7 days" / "Older" labels, the "Grouped by date / One list" option and the "Spaces" heading are removed, and the sort menu keeps only "Recent activity / Date created". The collapsed rail is unchanged.
+
+Reason: the user found it hard to tell Spaces from chats and to see where rows end. Chat titles started left of their Space's name, and rows ended at three different points. Date labels added a third kind of row between them.
+
+Alternatives: a close copy of the Claude desktop app's sidebar (rejected by the user: they wanted its clarity, not its look); keeping date groups as an option (removed at the user's request).

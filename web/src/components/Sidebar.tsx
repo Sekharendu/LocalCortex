@@ -1,24 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import * as api from "../api";
 import { getHealth } from "../api";
-import { arrangeChats, DEFAULT_VIEW, type ChatListView } from "../lib/groups";
+import { DEFAULT_VIEW, sortChats, type ChatListView } from "../lib/groups";
 import { chatPath, spacePath } from "../lib/route";
 import { useChat } from "../state/chat";
 import { useDocuments } from "../state/documents";
 import type { ConversationSummary, Health, Space } from "../types";
 import {
   CheckIcon,
-  ChevronIcon,
   CloseIcon,
   FilterIcon,
   LibraryIcon,
   MoreIcon,
   PencilIcon,
   PlusIcon,
-  SpaceIcon,
   TrashIcon,
 } from "./Icons";
-import { Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { Folder, FolderOpen, Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
@@ -238,28 +236,24 @@ interface SpaceSectionProps {
 function SpaceSection(props: SpaceSectionProps) {
   const { space, chats, active, activeChatId, collapsed, view, onToggle, onView, onNavigate } = props;
   const { stream, rename } = useChat();
-  const groups = useMemo(() => arrangeChats(chats, view), [chats, view]);
+  const sorted = useMemo(() => sortChats(chats, view.sort), [chats, view.sort]);
 
   return (
     <section className={active ? "space active" : "space"}>
       <div className="space-head">
-        <button className="space-toggle" onClick={onToggle} aria-expanded={!collapsed} aria-label={collapsed ? `Show chats in ${space.name}` : `Hide chats in ${space.name}`}>
-          <ChevronIcon width={14} height={14} className={collapsed ? "chevron" : "chevron open"} />
+        {/* Folder and name are one toggle: open folder = chats shown. (A new chat in
+            this Space is the + button.) */}
+        <button className="space-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? `Show chats in ${space.name}` : `Hide chats in ${space.name}`}>
+          {collapsed ? <Folder size={16} aria-hidden="true" /> : <FolderOpen size={16} aria-hidden="true" />}
+          <span className="space-name">{space.name}</span>
         </button>
-        <a className="space-name" href={spacePath(space.id)} onClick={(e) => inApp(e, () => onNavigate(spacePath(space.id)))} title={space.name}>
-          <SpaceIcon width={15} height={15} />
-          <span>{space.name}</span>
-        </a>
         <div className="space-actions">
-          <Menu label="Sort and group chats" icon={<FilterIcon width={15} height={15} />}>
+          <Menu label="Sort chats" icon={<FilterIcon width={15} height={15} />}>
             {(close) => (
               <>
                 <MenuHeading>Sort by</MenuHeading>
                 <ViewOption selected={view.sort === "updated"} label="Recent activity" onSelect={() => (onView({ ...view, sort: "updated" }), close())} />
                 <ViewOption selected={view.sort === "created"} label="Date created" onSelect={() => (onView({ ...view, sort: "created" }), close())} />
-                <MenuHeading>Show</MenuHeading>
-                <ViewOption selected={view.group === "date"} label="Grouped by date" onSelect={() => (onView({ ...view, group: "date" }), close())} />
-                <ViewOption selected={view.group === "flat"} label="One list" onSelect={() => (onView({ ...view, group: "flat" }), close())} />
               </>
             )}
           </Menu>
@@ -284,24 +278,21 @@ function SpaceSection(props: SpaceSectionProps) {
       {!collapsed && (
         <div className="space-chats">
           {chats.length === 0 && <p className="list-empty">No chats yet.</p>}
-          {groups.map((g) => (
-            <div key={g.label || "all"}>
-              {g.label && <h3 className="group-label">{g.label}</h3>}
-              <ul>
-                {g.chats.map((c) => (
-                  <ChatItem
-                    key={c.id}
-                    chat={c}
-                    active={c.id === activeChatId}
-                    streaming={stream?.conversationId === c.id}
-                    onOpen={() => onNavigate(chatPath(space.id, c.id))}
-                    onRename={(title) => void rename(c.id, title)}
-                    onDelete={() => props.onDeleteChat(c)}
-                  />
-                ))}
-              </ul>
-            </div>
-          ))}
+          {sorted.length > 0 && (
+            <ul>
+              {sorted.map((c) => (
+                <ChatItem
+                  key={c.id}
+                  chat={c}
+                  active={c.id === activeChatId}
+                  streaming={stream?.conversationId === c.id}
+                  onOpen={() => onNavigate(chatPath(space.id, c.id))}
+                  onRename={(title) => void rename(c.id, title)}
+                  onDelete={() => props.onDeleteChat(c)}
+                />
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </section>
@@ -449,7 +440,6 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
         </button>
 
         <nav className="chat-list">
-          <h3 className="group-label spaces-label">Spaces</h3>
           {spaces.map((s) => (
             <SpaceSection
               key={s.id}
@@ -458,7 +448,7 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, sidebarOpe
               active={s.id === activeSpaceId}
               activeChatId={activeChatId}
               collapsed={collapsed.includes(s.id)}
-              view={views[s.id] ?? DEFAULT_VIEW}
+              view={{ sort: views[s.id]?.sort ?? DEFAULT_VIEW.sort }}
               onToggle={() => toggle(s.id)}
               onView={(v) => setView(s.id, v)}
               onNavigate={onNavigate}

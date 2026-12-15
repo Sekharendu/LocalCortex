@@ -133,6 +133,10 @@ button:disabled {
   .sidebar:not(.rail) > * {
     width: calc(var(--sidebar-w) - 17px); /* 8px padding each side + 1px border */
   }
+  /* The chat list runs into the side padding (see .chat-list). */
+  .sidebar:not(.rail) > .chat-list {
+    width: calc(var(--sidebar-w) - 1px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .app {
@@ -225,7 +229,12 @@ button:disabled {
 
 /* ----- sidebar --------------------------------------------------------------- */
 
+/* Two columns: icons start at 20px, every label at 48px; every row ends at 252px
+   (the 8px padding). Hover and selected are opaque mixes, so the chat actions'
+   fade sits on exactly the row's colour. */
 .sidebar {
+  --bg-hover: color-mix(in srgb, #eff1f5 5%, var(--bg-sidebar));
+  --bg-active: color-mix(in srgb, #eff1f5 10%, var(--bg-sidebar));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -270,10 +279,10 @@ button:disabled {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   color: var(--text);
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-body);
   letter-spacing: -0.01em;
   text-decoration: none;
 }
@@ -300,13 +309,13 @@ button:disabled {
 .new-chat {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   height: 40px;
-  margin: 4px 0 12px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 14px;
+  margin: 4px 0 16px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: var(--text-ui);
   text-align: left;
   transition: background 150ms var(--ease);
 }
@@ -315,14 +324,26 @@ button:disabled {
   background: var(--bg-hover);
 }
 
+/* Runs into the sidebar's side padding so the scrollbar sits at the edge. */
 .chat-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
+}
+
+/* With a mouse (Windows-style scrollbars take ~10px), the scrollbar's own slot
+   is the right padding, always reserved, so rows end at the same edge whether or
+   not the list scrolls. Touch screens draw the scrollbar over content. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-list {
+    padding-right: 0;
+    scrollbar-gutter: stable;
+  }
 }
 
 .chat-list:hover {
@@ -335,16 +356,8 @@ button:disabled {
   padding: 0;
 }
 
-.group-label {
-  margin: 0;
-  padding: 6px 10px;
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .list-empty {
-  padding: 6px 10px;
+  padding: 8px 12px;
   color: var(--text-faint);
   font-size: 13px;
 }
@@ -358,12 +371,18 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 8px;
   border-radius: 8px;
-  color: var(--text);
-  font-size: 14px;
+  color: var(--text-muted);
+  font-size: var(--text-ui);
   text-decoration: none;
+  transition: color 150ms var(--ease);
+}
+
+.chat-item:hover a,
+.chat-item.active a {
+  color: var(--text);
 }
 
 .chat-item:hover a,
@@ -401,7 +420,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 4px 0 28px;
+  padding: 0 4px 0 32px;
   border-radius: 0 8px 8px 0;
   background: linear-gradient(to right, transparent, var(--bg-hover) 24px);
   opacity: 0;
@@ -421,17 +440,17 @@ button:disabled {
 
 .chat-item.editing input {
   width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--accent);
+  height: 34px;
+  padding: 0 7px;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--bg-main);
-  font-size: 14px;
+  background: linear-gradient(var(--bg-main), var(--bg-main)) padding-box, var(--accent-gradient-strong) border-box;
+  font-size: var(--text-ui);
   outline: none;
 }
 
 .sidebar-foot {
-  padding: 10px 10px 4px;
+  padding: 8px 0 0;
   border-top: 1px solid var(--border);
 }
 
@@ -441,6 +460,19 @@ button:disabled {
   gap: 8px;
   color: var(--text-faint);
   font-size: 12px;
+}
+
+/* Full row: the dot centred in the 16px icon column, the label on the text column. */
+.sidebar-foot .health {
+  gap: 12px;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.sidebar-foot .health-dot {
+  margin: 0 4.5px;
 }
 
 .health-dot {
@@ -1154,13 +1186,12 @@ button:disabled {
 .docs-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: calc(100% + 16px);
+  gap: 12px;
+  width: 100%;
   height: 36px;
-  margin: 0 -8px 8px;
-  padding: 0 8px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: var(--text-ui);
   text-align: left;
   transition: background 150ms var(--ease);
 }
@@ -1176,7 +1207,7 @@ button:disabled {
 .docs-btn-meta {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--text-faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -1649,19 +1680,14 @@ button:disabled {
 
 /* ----- spaces ---------------------------------------------------------------- */
 
-.spaces-label {
-  padding-top: 0;
-}
-
 .space {
-  margin-bottom: 6px;
+  margin-bottom: 16px;
 }
 
 .space-head {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
   height: 36px;
   border-radius: 8px;
 }
@@ -1671,55 +1697,38 @@ button:disabled {
   background: var(--bg-hover);
 }
 
+/* Folder + name, one button: 12px in puts the folder on the 20px icon column,
+   a 12px gap puts the name on the 48px text column. */
 .space-toggle {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 28px;
-  margin-left: 2px;
-  border-radius: 6px;
-  color: var(--text-faint);
-}
-
-.space-toggle:hover {
-  color: var(--text);
-}
-
-.chevron {
-  transition: transform 150ms var(--ease);
-}
-
-.chevron.open {
-  transform: rotate(90deg);
-}
-
-.space-name {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   height: 100%;
-  padding-right: 6px;
-  color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
+  padding: 0 8px 0 12px;
+  border-radius: 8px;
+  text-align: left;
 }
 
-.space-name svg {
+.space-toggle svg {
   flex: none;
+  color: var(--text-muted);
+  transition: color 150ms var(--ease);
 }
 
-.space-name span {
+.space-toggle:hover svg {
+  color: var(--text);
+}
+
+.space-name {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.space.active .space-name {
   color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 600;
 }
 
 .space-actions {
@@ -1750,18 +1759,29 @@ button:disabled {
   left: auto;
 }
 
+/* Chats hang off a thin line dropped from the folder icon's centre (28px); their
+   titles start on the 48px text column, under the Space name. */
 .space-chats {
-  padding-left: 14px;
+  position: relative;
+  padding: 4px 0 0 32px;
+}
+
+.space-chats::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  left: 20px;
+  width: 1px;
+  background: var(--border-strong);
 }
 
 .space-chats ul {
-  margin-bottom: 6px;
+  margin: 0;
 }
 
-.space-chats .group-label {
-  padding-top: 4px;
-  padding-bottom: 2px;
-  font-size: 11px;
+.space-chats .list-empty {
+  padding: 8px;
 }
 
 /* ----- menus ----------------------------------------------------------------- */
