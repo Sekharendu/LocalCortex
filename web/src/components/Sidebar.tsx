@@ -82,16 +82,18 @@ export function FilesButton({ compact = false }: { compact?: boolean }) {
     );
   }
   return (
-    <button className="docs-btn" onClick={() => setPanelOpen(true)}>
-      <LibraryIcon width={16} height={16} />
-      <span className="docs-btn-label">Files in this Space</span>
+    // While indexing, the spinner takes the icon's place and the label says so: the
+    // label plus a separate "Indexing…" didn't fit the row and wrapped.
+    <button className={indexing ? "docs-btn indexing" : "docs-btn"} onClick={() => setPanelOpen(true)} title="Files in this Space">
       {indexing ? (
-        <span className="docs-btn-meta">
-          <span className="spinner spinner-sm" aria-hidden="true" /> Indexing…
+        <span className="docs-btn-icon" aria-hidden="true">
+          <span className="spinner" />
         </span>
       ) : (
-        loaded && <span className="docs-btn-meta">{documents.length}</span>
+        <LibraryIcon width={16} height={16} />
       )}
+      <span className="docs-btn-label">{indexing ? "Indexing files…" : "Files in this Space"}</span>
+      {!indexing && loaded && <span className="docs-btn-meta">{documents.length}</span>}
     </button>
   );
 }

@@ -1200,11 +1200,33 @@ button:disabled {
   background: var(--bg-hover);
 }
 
+.docs-btn > svg {
+  flex: none;
+}
+
 .docs-btn-label {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.docs-btn.indexing .docs-btn-label {
+  color: var(--text-muted);
+}
+
+/* Same 16px box as the icon it replaces, so the label stays on the text column. */
+.docs-btn-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
 }
 
 .docs-btn-meta {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 8px;
