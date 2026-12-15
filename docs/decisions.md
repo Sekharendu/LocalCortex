@@ -183,3 +183,11 @@ Direction: the LocalCortex logo is a shooting star: a warm near-white head (`#F6
 Reason: the domain is localcortex.space and the user wanted the mark to read as space; a shooting star suggests an answer arriving out of the dark. It uses only colours the app already has.
 
 Alternatives: orbit-core marks, an eclipse, a ringed planet, a comet, a document planet, a keyhole sky and others (rejected across four rounds of sketches); the same star in oxblood (replaced by the app's gold at the user's request).
+
+## 2026-12-15 — Remove Llama 3 (local) as an answer model
+
+Status: requested by the user on 2026-12-15 ("remove the llama 3 from the main, and delete that stuff entirely"); removed by reverting `ac9c4e6` (history kept, not rewritten, at the user's choice).
+
+Direction: answers come only from the Cloudflare models again. The "Llama 3 (local)" option, its Ollama `/api/generate` streaming path, the `local` flag on `/models` and `tests/ollamaGeneration.test.ts` are gone. Ollama stays for embeddings (nomic-embed-text); the llama3 tokenizer still counts the context budget.
+
+Alternatives: rewrite `main`'s history to drop the commit (rejected by the user: force-pushing the shared branch would break branches and PRs built on it).

@@ -228,8 +228,6 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         try {
           const res = await api.sendMessage(id, content, model, controller.signal);
           if (streamRef.current !== active) return;
-          // citations = res.citations;
-          // setStream((s) => s && { ...s, citations });
           void refreshChats(); // the server titles a new chat before it starts streaming
           for await (const event of res.events) {
             if (controller.signal.aborted) break;

@@ -31,9 +31,7 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
           <p className="empty-sub">This Space has no files yet, so answers have nothing to draw on. Add some with + to get started.</p>
         ) : (
           <p className="empty-sub">
-            {models.find((m) => m.key === model)?.local
-              ? "Answers use your documents. Llama 3 runs on this computer: nothing is sent to Cloudflare (it is slower, often a few minutes per answer)."
-              : "Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare."}
+            Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.
           </p>
         )}
       </div>
@@ -161,11 +159,7 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
           model={model}
           onModelChange={pickModel}
         />
-        <p className="disclaimer">
-          {models.find((m) => m.key === model)?.local
-            ? "Llama 3 runs on this computer: nothing is sent to Cloudflare. Answers can still be wrong."
-            : "Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong."}
-        </p>
+        <p className="disclaimer">Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong.</p>
       </div>
     </>
   );
