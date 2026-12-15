@@ -12,15 +12,32 @@
   --text-placeholder: #5c5e62;
   --border: rgba(239, 241, 245, 0.08);
   --border-strong: rgba(239, 241, 245, 0.14);
-  --accent: #d2c5a8;
-  --accent-hover: #e1d5bb;
+  /* One accent: the gold -> lavender blend, always left to right (decision 2026-12-15).
+     --accent is the plain gold it starts with, for what can't take a blend: the focus
+     outline, selected text and dots too small to show one. */
+  --accent-gold: #fbe6b4;
+  --accent-lavender: #dfe1ff;
+  --accent-gradient: linear-gradient(90deg, var(--accent-gold), var(--accent-lavender));
+  --accent-gradient-soft: linear-gradient(90deg, rgba(251, 230, 180, 0.45), rgba(223, 225, 255, 0.45));
+  --accent-gradient-strong: linear-gradient(90deg, rgba(251, 230, 180, 0.8), rgba(223, 225, 255, 0.8));
+  --accent: var(--accent-gold);
   --accent-fg: #090b0e;
-  --accent-soft: rgba(210, 197, 168, 0.22);
-  --accent-cool: #c8cbf1;
+  --accent-soft: rgba(251, 230, 180, 0.22);
   --danger: #f28b82;
   --danger-bg: rgba(242, 139, 130, 0.08);
+  --danger-strong: #c9463d;
+  --danger-strong-hover: #b33d35;
   --ok: #6fcf97;
   --warn: #f2c94c;
+
+  /* Type scale: one family, seven sizes. Mono is for code and keyboard hints only. */
+  --text-display: 32px;
+  --text-title: 20px;
+  --text-heading: 17px;
+  --text-body: 16px;
+  --text-ui: 14px;
+  --text-small: 13px;
+  --text-caption: 12px;
 
   --radius: 12px;
   --column: 48rem;
@@ -29,7 +46,6 @@
 
   --font: "IBM Plex Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
     Roboto, "Helvetica Neue", Arial, sans-serif;
-  --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
   --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
 
   color-scheme: dark;
@@ -51,7 +67,7 @@ body {
   margin: 0;
   background: var(--bg-main);
   color: var(--text);
-  font: 15px/1.6 var(--font);
+  font: var(--text-body) / 1.65 var(--font);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -117,6 +133,10 @@ button:disabled {
   .sidebar:not(.rail) > * {
     width: calc(var(--sidebar-w) - 17px); /* 8px padding each side + 1px border */
   }
+  /* The chat list runs into the side padding (see .chat-list). */
+  .sidebar:not(.rail) > .chat-list {
+    width: calc(var(--sidebar-w) - 1px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .app {
@@ -159,18 +179,18 @@ button:disabled {
   height: 36px;
   padding: 0 16px;
   border-radius: 999px;
-  font-size: 14px;
-  font-weight: 500;
-  transition: background 150ms var(--ease), opacity 150ms var(--ease);
+  font-size: var(--text-ui);
+  font-weight: 400;
+  transition: background 150ms var(--ease), opacity 150ms var(--ease), filter 150ms var(--ease);
 }
 
 .btn-primary {
-  background: var(--accent);
+  background: var(--accent-gradient);
   color: var(--accent-fg);
 }
 
-.btn-primary:hover {
-  background: var(--accent-hover);
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .btn-ghost {
@@ -182,12 +202,12 @@ button:disabled {
 }
 
 .btn-danger {
-  background: #c9463d;
+  background: var(--danger-strong);
   color: #fff;
 }
 
 .btn-danger:hover {
-  background: #b33d35;
+  background: var(--danger-strong-hover);
 }
 
 .link-btn {
@@ -196,8 +216,8 @@ button:disabled {
   gap: 4px;
   margin-left: 4px;
   color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--text-small);
+  font-weight: 400;
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: var(--border-strong);
@@ -209,7 +229,12 @@ button:disabled {
 
 /* ----- sidebar --------------------------------------------------------------- */
 
+/* Two columns: icons start at 20px, every label at 48px; every row ends at 252px
+   (the 8px padding). Hover and selected are opaque mixes, so the chat actions'
+   fade sits on exactly the row's colour. */
 .sidebar {
+  --bg-hover: color-mix(in srgb, #eff1f5 5%, var(--bg-sidebar));
+  --bg-active: color-mix(in srgb, #eff1f5 10%, var(--bg-sidebar));
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -254,10 +279,10 @@ button:disabled {
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   color: var(--text);
   font-weight: 600;
-  font-size: 15px;
+  font-size: var(--text-body);
   letter-spacing: -0.01em;
   text-decoration: none;
 }
@@ -284,13 +309,13 @@ button:disabled {
 .new-chat {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   height: 40px;
-  margin: 4px 0 12px;
-  padding: 0 10px;
-  border-radius: 10px;
-  font-size: 14px;
+  margin: 4px 0 16px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: var(--text-ui);
   text-align: left;
   transition: background 150ms var(--ease);
 }
@@ -299,14 +324,26 @@ button:disabled {
   background: var(--bg-hover);
 }
 
+/* Runs into the sidebar's side padding so the scrollbar sits at the edge. */
 .chat-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  width: calc(100% + 16px);
   margin: 0 -8px;
   padding: 0 8px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
+}
+
+/* With a mouse (Windows-style scrollbars take ~10px), the scrollbar's own slot
+   is the right padding, always reserved, so rows end at the same edge whether or
+   not the list scrolls. Touch screens draw the scrollbar over content. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-list {
+    padding-right: 0;
+    scrollbar-gutter: stable;
+  }
 }
 
 .chat-list:hover {
@@ -319,16 +356,8 @@ button:disabled {
   padding: 0;
 }
 
-.group-label {
-  margin: 0;
-  padding: 6px 10px;
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .list-empty {
-  padding: 6px 10px;
+  padding: 8px 12px;
   color: var(--text-faint);
   font-size: 13px;
 }
@@ -342,12 +371,18 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 8px;
   border-radius: 8px;
-  color: var(--text);
-  font-size: 14px;
+  color: var(--text-muted);
+  font-size: var(--text-ui);
   text-decoration: none;
+  transition: color 150ms var(--ease);
+}
+
+.chat-item:hover a,
+.chat-item.active a {
+  color: var(--text);
 }
 
 .chat-item:hover a,
@@ -385,7 +420,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 4px 0 28px;
+  padding: 0 4px 0 32px;
   border-radius: 0 8px 8px 0;
   background: linear-gradient(to right, transparent, var(--bg-hover) 24px);
   opacity: 0;
@@ -405,17 +440,17 @@ button:disabled {
 
 .chat-item.editing input {
   width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--accent);
+  height: 34px;
+  padding: 0 7px;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--bg-main);
-  font-size: 14px;
+  background: linear-gradient(var(--bg-main), var(--bg-main)) padding-box, var(--accent-gradient-strong) border-box;
+  font-size: var(--text-ui);
   outline: none;
 }
 
 .sidebar-foot {
-  padding: 10px 10px 4px;
+  padding: 8px 0 0;
   border-top: 1px solid var(--border);
 }
 
@@ -425,6 +460,19 @@ button:disabled {
   gap: 8px;
   color: var(--text-faint);
   font-size: 12px;
+}
+
+/* Full row: the dot centred in the 16px icon column, the label on the text column. */
+.sidebar-foot .health {
+  gap: 12px;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.sidebar-foot .health-dot {
+  margin: 0 4.5px;
 }
 
 .health-dot {
@@ -471,11 +519,11 @@ button:disabled {
 .breadcrumb ol {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 15px;
+  font-size: var(--text-ui);
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -486,7 +534,7 @@ button:disabled {
 
 .breadcrumb-link {
   max-width: 200px;
-  padding: 2px 6px;
+  padding: 2px 8px;
   overflow: hidden;
   border: 0;
   border-radius: 6px;
@@ -516,7 +564,7 @@ button:disabled {
 /* The Space name alone (new-chat screen) gets the link's padding, so it doesn't move
    sideways when a chat opens and it becomes a link. */
 .breadcrumb li.breadcrumb-current:first-child {
-  padding: 2px 6px;
+  padding: 2px 8px;
 }
 
 .notice {
@@ -525,7 +573,7 @@ button:disabled {
   gap: 8px;
   width: min(var(--column), calc(100% - 32px));
   margin: 12px auto 0;
-  padding: 8px 8px 8px 14px;
+  padding: 8px 8px 8px 16px;
   border: 1px solid rgba(242, 139, 130, 0.25);
   border-radius: 10px;
   background: var(--danger-bg);
@@ -556,15 +604,35 @@ button:disabled {
 }
 
 .empty h1 {
-  margin: 0 0 6px;
-  font-family: var(--serif);
-  font-size: 30px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  margin: 0 0 8px;
+  font-size: var(--text-display);
+  font-weight: 300;
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
+
+/* The accent blend as a text fill: the headline word, links, the live step. */
+.empty h1 span,
+.markdown a,
+.dropzone-link,
+.status-current .status-text {
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (forced-colors: active) {
+  .empty h1 span,
+  .markdown a,
+  .dropzone-link,
+  .status-current .status-text {
+    color: CanvasText;
+  }
 }
 
 .empty-sub {
-  margin: 0 0 28px;
+  margin: 0 0 32px;
   color: var(--text-muted);
 }
 
@@ -576,9 +644,10 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 10px;
+  margin: 0 0 12px;
   color: var(--text-muted);
-  font: 12px/1.5 var(--mono);
+  font-size: var(--text-small);
+  line-height: 1.5;
 }
 
 .new-chat-greeting::before {
@@ -590,28 +659,12 @@ button:disabled {
 }
 
 .new-chat-intro h1 {
-  margin: 0 0 20px;
-  font-family: var(--font);
-  font-weight: 300;
-  line-height: 1.2;
-  letter-spacing: -0.035em;
-}
-
-.new-chat-intro h1 span {
-  background: linear-gradient(90deg, var(--accent), var(--accent-cool));
-  background-clip: text;
-  color: transparent;
-}
-
-@media (forced-colors: active) {
-  .new-chat-intro h1 span {
-    color: CanvasText;
-  }
+  margin: 0 0 24px;
 }
 
 .new-chat-intro .empty-sub {
   margin: 12px 0 0;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .empty .composer {
@@ -637,7 +690,7 @@ button:disabled {
 }
 
 .turn {
-  margin-bottom: 28px;
+  margin-bottom: 32px;
   animation: fade-in 150ms var(--ease);
 }
 
@@ -648,7 +701,7 @@ button:disabled {
 
 .bubble {
   max-width: 80%;
-  padding: 10px 16px;
+  padding: 12px 16px;
   border-radius: 20px;
   background: var(--bg-surface);
   white-space: pre-wrap;
@@ -663,15 +716,15 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 8px;
+  margin-top: 8px;
   margin-left: -6px;
 }
 
 .citations {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -680,9 +733,9 @@ button:disabled {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-muted);
@@ -710,26 +763,48 @@ button:disabled {
 }
 
 .thinking {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   color: var(--text-muted);
 }
 
+.status-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Same-width column so every step's text starts at the same x. */
+.status-marker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.status-marker svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+}
+
 .thinking-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--text);
+  background: var(--accent);
   animation: pulse 1.4s ease-in-out infinite;
 }
 
 .thinking-time {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
-}
-.status-list{
-  list-style: none;
 }
 
 .streaming .markdown > :last-child::after {
@@ -739,7 +814,7 @@ button:disabled {
   height: 8px;
   margin-left: 4px;
   border-radius: 50%;
-  background: var(--text);
+  background: var(--accent);
   vertical-align: middle;
   animation: pulse 1s ease-in-out infinite;
 }
@@ -760,12 +835,12 @@ button:disabled {
 .markdown pre,
 .markdown table,
 .markdown blockquote {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
 }
 
 .markdown ul,
 .markdown ol {
-  padding-left: 22px;
+  padding-left: 24px;
 }
 
 .markdown li + li {
@@ -776,22 +851,22 @@ button:disabled {
 .markdown h2,
 .markdown h3,
 .markdown h4 {
-  margin: 22px 0 10px;
+  margin: 24px 0 12px;
   font-weight: 600;
   line-height: 1.3;
 }
 
 .markdown h1 {
-  font-size: 1.35em;
+  font-size: var(--text-title);
 }
 
 .markdown h2 {
-  font-size: 1.2em;
+  font-size: var(--text-heading);
 }
 
 .markdown h3,
 .markdown h4 {
-  font-size: 1.05em;
+  font-size: var(--text-body);
 }
 
 .markdown strong {
@@ -799,20 +874,20 @@ button:disabled {
 }
 
 .markdown a {
-  color: var(--accent);
+  text-decoration-color: rgba(251, 230, 180, 0.45);
   text-underline-offset: 3px;
 }
 
 .markdown code {
-  padding: 2px 5px;
+  padding: 2px 4px;
   border-radius: 5px;
   background: var(--bg-surface);
-  font: 0.88em var(--mono);
+  font: 0.875em var(--mono);
 }
 
 .markdown pre {
   overflow-x: auto;
-  padding: 14px 16px;
+  padding: 16px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg-code);
@@ -821,12 +896,12 @@ button:disabled {
 .markdown pre code {
   padding: 0;
   background: none;
-  font-size: 13px;
+  font-size: var(--text-small);
   line-height: 1.55;
 }
 
 .markdown blockquote {
-  padding-left: 14px;
+  padding-left: 16px;
   border-left: 2px solid var(--border-strong);
   color: var(--text-muted);
 }
@@ -835,7 +910,7 @@ button:disabled {
   display: block;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--text-ui);
 }
 
 .markdown th,
@@ -851,7 +926,7 @@ button:disabled {
 }
 
 .markdown hr {
-  margin: 20px 0;
+  margin: 24px 0;
   border: 0;
   border-top: 1px solid var(--border);
 }
@@ -862,7 +937,7 @@ button:disabled {
   position: relative;
   width: min(var(--column), 100%);
   margin: 0 auto;
-  padding: 0 24px 10px;
+  padding: 0 24px 12px;
 }
 
 /* Messages fade out under the composer instead of ending at a hard edge. */
@@ -880,17 +955,15 @@ button:disabled {
 .composer {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 14px 10px 10px 16px;
-  /* border: 1px solid #171a1e; */
-  border: 0.6px solid var(--accent-hover);
-  border-radius: 18px;
+  gap: 16px;
+  padding: 16px 12px 12px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
   background: var(--bg-composer);
-  transition: border-color 150ms var(--ease);
 }
 
 .composer:focus-within {
-  border-color: var(--border-strong);
+  border-color: rgba(239, 241, 245, 0.24);
 }
 
 .composer textarea {
@@ -920,7 +993,7 @@ button:disabled {
 
 .composer-hint {
   color: var(--text-faint);
-  font: 11px/1.4 var(--mono);
+  font: var(--text-caption) / 1.4 var(--mono);
 }
 
 .send-btn {
@@ -930,17 +1003,16 @@ button:disabled {
   width: 36px;
   height: 36px;
   border: 1px solid transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-cool));
+  background: var(--accent-gradient);
   color: var(--accent-fg);
   border-radius: 10px;
-  font: 15px/1 var(--mono);
+  font-weight: 400;
+  line-height: 1;
   transition: background 150ms var(--ease), border-color 150ms var(--ease), transform 150ms var(--ease), filter 150ms var(--ease);
 }
 
 .send-btn:hover:not(:disabled) {
-  /* border-color: var(--accent-hover);
-  background: var(--accent-hover); */
-  filter: brightness(1.1);
+  filter: brightness(1.06);
 }
 
 .send-btn:active:not(:disabled) {
@@ -956,7 +1028,7 @@ button:disabled {
 .reveal-btn {
   width: auto;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--text-small);
 }
 
 .jump-btn {
@@ -998,7 +1070,7 @@ button:disabled {
 
 .modal {
   width: min(420px, 100%);
-  padding: 22px 22px 18px;
+  padding: 24px 24px 16px;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--bg-surface);
@@ -1007,7 +1079,7 @@ button:disabled {
 
 .modal h2 {
   margin: 0 0 8px;
-  font-size: 17px;
+  font-size: var(--text-heading);
   font-weight: 600;
 }
 
@@ -1029,7 +1101,7 @@ button:disabled {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 20px;
+  margin-top: 24px;
 }
 
 .search-backdrop {
@@ -1046,7 +1118,7 @@ button:disabled {
 .search-field {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 0 16px;
   border-bottom: 1px solid var(--border);
   color: var(--text-muted);
@@ -1060,7 +1132,7 @@ button:disabled {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--text-body);
 }
 
 .search-close {
@@ -1071,7 +1143,7 @@ button:disabled {
 .search-results {
   list-style: none;
   margin: 0;
-  padding: 6px;
+  padding: 8px;
   max-height: 50vh;
   overflow-y: auto;
 }
@@ -1083,12 +1155,13 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 9px 10px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text);
   font: inherit;
+  font-size: var(--text-ui);
   text-align: left;
   cursor: pointer;
 }
@@ -1113,13 +1186,12 @@ button:disabled {
 .docs-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: calc(100% + 16px);
+  gap: 12px;
+  width: 100%;
   height: 36px;
-  margin: 0 -8px 8px;
-  padding: 0 8px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: 14px;
+  font-size: var(--text-ui);
   text-align: left;
   transition: background 150ms var(--ease);
 }
@@ -1128,14 +1200,36 @@ button:disabled {
   background: var(--bg-hover);
 }
 
+.docs-btn > svg {
+  flex: none;
+}
+
 .docs-btn-label {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.docs-btn.indexing .docs-btn-label {
+  color: var(--text-muted);
+}
+
+/* Same 16px box as the icon it replaces, so the label stays on the text column. */
+.docs-btn-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
 }
 
 .docs-btn-meta {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: var(--text-faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -1171,7 +1265,7 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
   height: 44px;
-  padding: 0 8px 0 14px;
+  padding: 0 8px 0 16px;
 }
 
 .sheet-head h2 {
@@ -1182,7 +1276,7 @@ button:disabled {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 10px 10px;
+  padding: 2px 12px 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -1190,10 +1284,10 @@ button:disabled {
 .sheet-foot {
   flex: none;
   margin: 0;
-  padding: 10px 14px 14px;
+  padding: 12px 16px 16px;
   border-top: 1px solid var(--border);
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--text-caption);
   line-height: 1.5;
 }
 
@@ -1211,8 +1305,7 @@ button:disabled {
 }
 
 .dropzone-link {
-  color: var(--accent);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .dropzone:hover,
@@ -1223,7 +1316,8 @@ button:disabled {
 }
 
 .sheet.dragging .dropzone {
-  border-color: var(--accent);
+  border-color: transparent;
+  background: linear-gradient(var(--bg-main), var(--bg-main)) padding-box, var(--accent-gradient-strong) border-box;
 }
 
 .dropzone-title {
@@ -1234,7 +1328,8 @@ button:disabled {
 
 .dropzone-sub {
   color: var(--text-faint);
-  font: 11px/1.5 var(--mono);
+  font-size: var(--text-caption);
+  line-height: 1.5;
   white-space: pre;
 }
 
@@ -1251,9 +1346,9 @@ button:disabled {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 48px;
-  padding: 8px 8px 8px 10px;
+  padding: 8px 8px 8px 12px;
   border-radius: 8px;
   transition: background 150ms var(--ease), border-color 150ms var(--ease);
   animation: fade-in 150ms var(--ease);
@@ -1286,8 +1381,8 @@ button:disabled {
 .doc-confirm-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .doc-confirm-bar .doc-meta {
@@ -1297,12 +1392,12 @@ button:disabled {
 }
 
 .doc-btn {
-  padding: 3px 10px;
+  padding: 4px 12px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: var(--text-caption);
+  font-weight: 400;
 }
 
 .doc-btn:hover:not(:disabled) {
@@ -1347,7 +1442,7 @@ button:disabled {
   inset: 0 auto 0 0;
   width: 40%;
   border-radius: inherit;
-  background: var(--accent);
+  background: var(--accent-gradient);
   animation: doc-progress 1.4s var(--ease) infinite;
 }
 
@@ -1392,7 +1487,7 @@ button:disabled {
 
 .doc-meta {
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--text-caption);
   overflow-wrap: anywhere;
 }
 
@@ -1419,7 +1514,7 @@ button:disabled {
 }
 
 .sheet-body .error-line {
-  margin: 10px 4px 0;
+  margin: 12px 4px 0;
   font-size: 13px;
 }
 
@@ -1574,7 +1669,7 @@ button:disabled {
   }
 
   .thread-inner {
-    padding: 20px 16px 16px;
+    padding: 24px 16px 16px;
   }
 
   .sheet {
@@ -1607,19 +1702,14 @@ button:disabled {
 
 /* ----- spaces ---------------------------------------------------------------- */
 
-.spaces-label {
-  padding-top: 0;
-}
-
 .space {
-  margin-bottom: 6px;
+  margin-bottom: 16px;
 }
 
 .space-head {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 2px;
   height: 36px;
   border-radius: 8px;
 }
@@ -1629,55 +1719,38 @@ button:disabled {
   background: var(--bg-hover);
 }
 
+/* Folder + name, one button: 12px in puts the folder on the 20px icon column,
+   a 12px gap puts the name on the 48px text column. */
 .space-toggle {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 28px;
-  margin-left: 2px;
-  border-radius: 6px;
-  color: var(--text-faint);
-}
-
-.space-toggle:hover {
-  color: var(--text);
-}
-
-.chevron {
-  transition: transform 150ms var(--ease);
-}
-
-.chevron.open {
-  transform: rotate(90deg);
-}
-
-.space-name {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   height: 100%;
-  padding-right: 6px;
-  color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
+  padding: 0 8px 0 12px;
+  border-radius: 8px;
+  text-align: left;
 }
 
-.space-name svg {
+.space-toggle svg {
   flex: none;
+  color: var(--text-muted);
+  transition: color 150ms var(--ease);
 }
 
-.space-name span {
+.space-toggle:hover svg {
+  color: var(--text);
+}
+
+.space-name {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.space.active .space-name {
   color: var(--text);
+  font-size: var(--text-ui);
+  font-weight: 600;
 }
 
 .space-actions {
@@ -1708,18 +1781,29 @@ button:disabled {
   left: auto;
 }
 
+/* Chats hang off a thin line dropped from the folder icon's centre (28px); their
+   titles start on the 48px text column, under the Space name. */
 .space-chats {
-  padding-left: 14px;
+  position: relative;
+  padding: 4px 0 0 32px;
+}
+
+.space-chats::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 6px;
+  left: 20px;
+  width: 1px;
+  background: var(--border-strong);
 }
 
 .space-chats ul {
-  margin-bottom: 6px;
+  margin: 0;
 }
 
-.space-chats .group-label {
-  padding-top: 4px;
-  padding-bottom: 2px;
-  font-size: 11px;
+.space-chats .list-empty {
+  padding: 8px;
 }
 
 /* ----- menus ----------------------------------------------------------------- */
@@ -1753,9 +1837,9 @@ button:disabled {
 }
 
 .menu-heading {
-  padding: 6px 10px 2px;
+  padding: 8px 12px 2px;
   color: var(--text-faint);
-  font-size: 11px;
+  font-size: var(--text-caption);
   font-weight: 500;
 }
 
@@ -1765,7 +1849,7 @@ button:disabled {
   gap: 8px;
   width: 100%;
   min-height: 32px;
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-radius: 6px;
   color: var(--text);
   font-size: 13px;
@@ -1840,9 +1924,9 @@ button:disabled {
 .model-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   height: 30px;
-  padding: 0 10px;
+  padding: 0 12px;
   /* border: 1px solid var(--border); */
   border-radius: 8px;
   color: var(--text-muted);
@@ -1867,7 +1951,7 @@ button:disabled {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
   color: var(--text-muted);
   font-size: 13px;
@@ -1887,7 +1971,8 @@ button:disabled {
 
 .field input:focus,
 .first-space-row input:focus {
-  border-color: var(--accent);
+  border-color: transparent;
+  background: linear-gradient(var(--bg-main), var(--bg-main)) padding-box, var(--accent-gradient-strong) border-box;
 }
 
 .field-error {
@@ -1918,21 +2003,9 @@ button:disabled {
   font-weight: 400;
 }
 
-.first-space h1 {
-  font-family: var(--font);
-  font-weight: 300;
-  letter-spacing: -0.035em;
-}
-
-.first-space h1 span {
-  background: linear-gradient(90deg, var(--accent), var(--accent-cool));
-  background-clip: text;
-  color: transparent;
-}
-
 .first-space .empty-sub {
   max-width: 30rem;
-  margin: 6px 0 20px;
+  margin: 8px 0 24px;
   font-size: 14px;
 }
 
