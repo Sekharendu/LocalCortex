@@ -89,3 +89,5 @@ eval/**/tmp/
 /docs/ui-redesign-plan.md
 /docs/instructor-brief-ui-redesign.md
 /docs/previews/
+/docs/coding-agent-session-*.md
+/docs/session-log-*.md
