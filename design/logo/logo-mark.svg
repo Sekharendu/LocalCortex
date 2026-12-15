@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="LocalCortex">
+  <circle cx="14" cy="14" r="1.6" fill="#D2C5A8"/>
+  <circle cx="28" cy="9.5" r="1" fill="#D2C5A8" opacity="0.6"/>
+  <circle cx="53" cy="50" r="1.2" fill="#D2C5A8" opacity="0.8"/>
+  <path d="M47.6 19.5 Q30.5 39.5 10 56 Q28.5 37.5 44.4 16.5 Z" fill="#D2C5A8" opacity="0.55"/>
+  <circle cx="46" cy="18" r="4" fill="#D2C5A8"/>
+</svg>

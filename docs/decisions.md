@@ -173,3 +173,13 @@ Direction: the Documents panel opens when the user clicks Files in the Space and
 Reason: the user wants the files beside the chat while working, without a modal covering the screen, but not taking space when unused.
 
 Alternatives: always-open panel on chat screens (the original redesign plan, screen 06; dropped as taking space permanently); keep the sliding sheet with backdrop and Escape (the old behaviour).
+
+## 2026-12-15 — Logo: gold shooting star on a black sky
+
+Status: approved by the user.
+
+Direction: the LocalCortex logo is a shooting star: a warm near-white head (`#F6F0E2`) with a curved tail fading from `--accent-hover` to transparent `--accent`, and three small stars (gold and `--accent-cool`) on pure black. Source files are in `design/logo/` (`app-icon.svg`, `favicon.svg`, `logo-mark.svg`, `logo-lockup.svg`); the design sheet is the "LocalCortex logo" canvas. The web UI uses `web/public/favicon.svg` (the 16 px version: head and solid tail, no stars or glow) and `web/public/apple-touch-icon.png` (180 px, rendered from `app-icon.svg` with square corners). The sidebar mark is unchanged for now.
+
+Reason: the domain is localcortex.space and the user wanted the mark to read as space; a shooting star suggests an answer arriving out of the dark. It uses only colours the app already has.
+
+Alternatives: orbit-core marks, an eclipse, a ringed planet, a comet, a document planet, a keyhole sky and others (rejected across four rounds of sketches); the same star in oxblood (replaced by the app's gold at the user's request).
