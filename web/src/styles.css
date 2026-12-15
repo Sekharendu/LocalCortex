@@ -262,6 +262,8 @@ button:disabled {
   align-items: center;
   gap: 8px;
   padding-top: 8px;
+  /* 11 + 8 sidebar padding + 4 inside the avatar button = 23px, as above the logo. */
+  padding-bottom: 11px;
 }
 .health-compact {
   width: 32px;
@@ -450,7 +452,9 @@ button:disabled {
 }
 
 .sidebar-foot {
-  padding: 8px 0 0;
+  /* Bottom 7px + 8 sidebar padding + 8 inside the account row = 23px under the
+     avatar, the same as above the logo. */
+  padding: 8px 0 7px;
   border-top: 1px solid var(--border);
 }
 
@@ -476,8 +480,9 @@ button:disabled {
 }
 
 .health-dot {
-  width: 7px;
-  height: 7px;
+  flex: none;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
 }
 
@@ -2029,3 +2034,349 @@ button:disabled {
   cursor: default;
 }
 
+/* ----- account: avatar at the bottom of the sidebar, menu to sign out -------------- */
+
+.account-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  color: var(--text);
+  text-align: left;
+}
+.account-btn:hover,
+.account-btn[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+.account-btn-compact {
+  width: 36px;
+  min-height: 36px;
+  padding: 4px;
+  justify-content: center;
+}
+
+.avatar {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.avatar-initial {
+  display: grid;
+  place-items: center;
+  background: var(--accent-gradient);
+  color: var(--bg-sidebar);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.account-text,
+.account-menu-head {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.account-text {
+  flex: 1;
+}
+.account-name,
+.account-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-name {
+  font-size: 13px;
+  font-weight: 500;
+}
+.account-email {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.account-chevron {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+/* Fixed, not absolute: the sidebar clips its overflow for the open/close slide. */
+.account-menu {
+  position: fixed;
+  min-width: 220px;
+  animation: fade-in 120ms var(--ease);
+}
+.account-menu-head {
+  padding: 8px 10px 6px;
+}
+.menu-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+.sidebar-foot .account {
+  margin: 8px -6px 0;
+}
+
+/* ----- sign in ---------------------------------------------------------------- */
+
+.auth-screen {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 24px 16px;
+  background: var(--bg-main);
+}
+
+.auth-card {
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 100%);
+  padding: 28px 24px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-surface);
+}
+
+.auth-title {
+  margin: 0;
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.auth-sub {
+  margin: 6px 0 18px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.auth-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-main);
+}
+
+.auth-tabs button {
+  flex: 1;
+  height: 30px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.auth-tabs button.active {
+  background: var(--bg-active);
+  color: var(--text);
+}
+
+.auth-notice {
+  margin: 8px 0 0;
+  color: var(--ok);
+  font-size: 13px;
+}
+
+.auth-submit {
+  margin-top: 16px;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-strong);
+}
+
+.auth-social {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.auth-social-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+
+.auth-social-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.auth-social-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ----- sidebar resize handle ------------------------------------------------------ */
+
+/* Only beside the chat; in drawer mode the sidebar is position: fixed. */
+@media (min-width: 768px) {
+  .sidebar {
+    position: relative;
+  }
+}
+.sidebar > .sidebar-resizer {
+  position: absolute;
+  top: 0;
+  right: -1px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 5;
+}
+.sidebar > .sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 2px;
+  background: transparent;
+  transition: background 120ms var(--ease);
+}
+.sidebar > .sidebar-resizer:hover::after,
+.sidebar > .sidebar-resizer:focus-visible::after,
+.sidebar-resizing .sidebar > .sidebar-resizer::after {
+  background: var(--border-strong);
+}
+.sidebar > .sidebar-resizer:focus-visible {
+  outline: none;
+}
+.sidebar-resizing,
+.sidebar-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+.sidebar-resizing .app {
+  transition: none !important;
+}
+@media (max-width: 767px) {
+  .sidebar > .sidebar-resizer {
+    display: none;
+  }
+}
+
+/* ----- service status: a row like "Files in this Space", opens a list ---------------- */
+
+/* The dot sits in a 16px box, the Library icon's size, so both labels start at the same x. */
+.health-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.health-btn {
+  color: var(--text);
+}
+.health-btn[aria-expanded="true"],
+.health-btn-compact[aria-expanded="true"] {
+  background: var(--bg-hover);
+}
+.health-btn-compact .health-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.health-menu {
+  position: fixed;
+  min-width: 260px;
+  animation: fade-in 120ms var(--ease);
+}
+.health-menu-title {
+  padding: 8px 10px 4px;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.health-menu-note {
+  margin: 0;
+  padding: 4px 10px 8px;
+  font-size: 13px;
+}
+.health-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.health-row {
+  display: grid;
+  grid-template-columns: 8px auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.health-name {
+  font-weight: 500;
+}
+.health-role {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+.health-state {
+  color: var(--ok);
+  font-size: 12px;
+}
+.health-state.is-down {
+  color: var(--danger);
+}
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+.menu-item:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+
+/* ----- one icon weight everywhere; sidebar menus sit beside the sidebar ------------ */
+
+/* CSS beats the stroke-width attribute lucide writes, so every lucide icon matches. */
+svg.lucide {
+  stroke-width: 1.75;
+}
+
+/* Menus opened from the sidebar: fixed just outside its right edge, in its colour. */
+.menu.menu-beside,
+.account-menu,
+.health-menu {
+  position: fixed;
+  overflow-y: auto;
+  background: var(--bg-sidebar);
+}
+.menu.menu-beside {
+  right: auto;
+}

@@ -102,6 +102,9 @@ services:
     build: { context: ., target: api }
     profiles: [app]
     environment:
+      # Login (Firebase). Unset = single-user, no login.
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
+      FIREBASE_API_KEY: ${FIREBASE_API_KEY:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       # Local reranker (default on); "off" disables it, "cloudflare" uses the hosted one.
