@@ -69,9 +69,20 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
                 )}
               </ul>
             </section>
-              <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
+              <p className="empty-sub">
+                {models.find((m) => m.key === model)?.local
+                  ? "Answers use your documents. Llama 3 runs on this computer: nothing is sent to Cloudflare (it is slower, often a few minutes per answer)."
+                  : "Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare."}
+              </p>
             </div>
         )
+        // (
+        //   <p className="empty-sub">
+        //     {models.find((m) => m.key === model)?.local
+        //       ? "Answers use your documents. Llama 3 runs on this computer: nothing is sent to Cloudflare (it is slower, often a few minutes per answer)."
+        //       : "Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare."}
+        //   </p>
+        // )
         }
       </div>
     </div>
@@ -198,8 +209,18 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
           model={model}
           onModelChange={pickModel}
         />
-        <p className="disclaimer">Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong.</p>
+        <p className="disclaimer">
+          {models.find((m) => m.key === model)?.local
+            ? "Llama 3 runs on this computer: nothing is sent to Cloudflare. Answers can still be wrong."
+            : "Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong."}
+        </p>
       </div>
     </>
   );
 }
+
+
+// Conversation.spaceId,
+//   Conversation.title .
+//   conversation.spaces.find((s)=>
+//   spaceId = s.id).name
