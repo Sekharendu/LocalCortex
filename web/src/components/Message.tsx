@@ -153,17 +153,23 @@ function Thinking({ since, step }: { since: number; step: ActiveStream["step"] }
   }, []);
   const seconds = Math.max(0, Math.floor((now - since) / 1000));
 
+  // One row per step: finished steps get a check, the current one the pulsing
+  // dot and the timer. Before the first step arrives, a placeholder is current.
+  const labels = step.length > 0 ? step.map(rephraseStep) : ["Waking the cat..."];
+  const last = labels.length - 1;
+
   return (
-    <div className="thinking">
-      <span className="thinking-dot" />
-      <ul className="status-list">
-        {step.map((s, i)=>{
-          return <li key={i}>{i!==step.length-1? "✓ ": "● "}{rephraseStep(s)}</li>
-        })}
-      </ul>
-     {step.length===0 && "Waking the cat..."}
-     {seconds >= 2 && <span className="thinking-time">{seconds}s</span>}
-    </div>
+    <ul className="thinking status-list">
+      {labels.map((label, i) => (
+        <li key={i} className={i === last ? "status-current" : "status-done"}>
+          <span className="status-marker" aria-hidden="true">
+            {i === last ? <span className="thinking-dot" /> : <CheckIcon />}
+          </span>
+          <span className="status-text">{label}</span>
+          {i === last && seconds >= 2 && <span className="thinking-time">{seconds}s</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
