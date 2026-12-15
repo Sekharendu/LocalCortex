@@ -731,26 +731,48 @@ button:disabled {
 }
 
 .thinking {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   color: var(--text-muted);
 }
 
+.status-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Same-width column so every step's text starts at the same x. */
+.status-marker {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.status-marker svg {
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+}
+
 .thinking-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--text);
+  background: var(--accent);
   animation: pulse 1.4s ease-in-out infinite;
 }
 
 .thinking-time {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
-}
-.status-list{
-  list-style: none;
 }
 
 .streaming .markdown > :last-child::after {
@@ -760,7 +782,7 @@ button:disabled {
   height: 8px;
   margin-left: 4px;
   border-radius: 50%;
-  background: var(--text);
+  background: var(--accent);
   vertical-align: middle;
   animation: pulse 1s ease-in-out infinite;
 }
