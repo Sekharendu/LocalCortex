@@ -4,8 +4,6 @@ import { useDocuments } from "../state/documents";
 import { Composer } from "./Composer";
 import { ArrowDownIcon } from "./Icons";
 import { ErrorLine, LiveAnswer, MessageView } from "./Message";
-import {relativeDate, Elapsed} from "./DocumentsPanel"
-import { FileIcon } from "./Icons";
 
 const BUSY_ELSEWHERE = "Answering in another chat…";
 // Within this many pixels of the bottom counts as "reading the latest".
@@ -30,49 +28,14 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
           onModelChange={setModel}
         />
         {noDocuments ? (
-          <p className="empty-sub">
-            This Space has no files yet, so answers have nothing to draw on.{" "}
-            <button className="link-btn" onClick={() => docs.setPanelOpen(true)}>
-              Add files
-            </button>{" "}
-            to get started.
-          </p>
+          <p className="empty-sub">This Space has no files yet, so answers have nothing to draw on. Add some with + to get started.</p>
         ) : (
-          <div>
-            <section className="space-files">
-              <div className="space-files-head">
-                <span>Files in this Space · {docs.documents.length}</span>
-                <button className="link-btn" onClick={() => docs.setPanelOpen(true)}>Add files</button>
-              </div>
-              <ul className="space-files-list">
-                {spaceUploads.map((m)=>(
-                  <li key={m.key}>
-                    <FileIcon width={14} height={14} />
-                    <span className="name" title={m.file.name}>{m.file.name}</span>
-                    <span className="meta indexing">{m.status === "queued" ? "Waiting…" : <>Indexing · {m.startedAt !== undefined && <Elapsed since={m.startedAt} />}</>}</span>
-                   </li> 
-                ))}
-                {docs.documents.slice(0, 5).map((d) => (
-                  <li key={d.id}>
-                    <FileIcon width={14} height={14} />
-                    <span className="name" title={d.source}>{d.source}</span>
-                    <span className="meta">{d.chunkCount} chunks · {relativeDate(d.ingestedAt)}</span>
-                  </li>
-                ))}
-                
-                {docs.documents.length > 5 && (
-                  <li className="more">
-                    <button  className="link-btn" onClick={() => docs.setPanelOpen(true)}>
-                      +{docs.documents.length - 5} more 
-                    </button>
-                  </li>
-                )}
-              </ul>
-            </section>
-              <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
-            </div>
-        )
-        }
+          <p className="empty-sub">
+            {models.find((m) => m.key === model)?.local
+              ? "Answers use your documents. Llama 3 runs on this computer: nothing is sent to Cloudflare (it is slower, often a few minutes per answer)."
+              : "Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare."}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -198,7 +161,11 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
           model={model}
           onModelChange={pickModel}
         />
-        <p className="disclaimer">Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong.</p>
+        <p className="disclaimer">
+          {models.find((m) => m.key === model)?.local
+            ? "Llama 3 runs on this computer: nothing is sent to Cloudflare. Answers can still be wrong."
+            : "Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong."}
+        </p>
       </div>
     </>
   );

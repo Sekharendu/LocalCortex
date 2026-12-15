@@ -11,7 +11,7 @@ import { rerankLocal } from "./retrieval/localReranker.js";
 import { expandAcronyms } from "./retrieval/acronyms.js";
 import type { Citation } from "./types.js";
 import { resolveDocumentScope, scopeQuestion, type DocumentScope } from "./retrieval/documentScope.js";
-import type { ModelKey } from "./generation/models.js";
+import { answerModel, type ModelKey } from "./generation/models.js";
 import { planSummary, prepareSummary, messageSetup, type SummarySetup } from "./summarise.js";
 
 export interface RetrieveForQuestionResult {
@@ -99,8 +99,12 @@ export async function retrieveForQuestion(
   question: string,
   options: AskOptions = {},
 ): Promise<RetrieveForQuestionResult> {
-  const { history = [], signal, answerProfile, onStep, temperature: _temperature, promptVariant: requestedVariant, model: _model, ...retrieveOptions } = options;
-  const settings = answerSettings(answerProfile);
+  const { history = [], signal, answerProfile, onStep, temperature: _temperature, promptVariant: requestedVariant, model, ...retrieveOptions } = options;
+  // Local llama3 on CPU reads ~10 prompt tokens/s: give it the llama3-era profile (4096
+  // window, 1200-token chunked-doc cap, top 5, the prompt tuned on llama3), not the
+  // ~5000-token hosted-model context.
+  const local = model !== undefined && answerModel(model).provider === "ollama";
+  const settings = answerSettings(answerProfile ?? (local ? "legacy" : undefined));
   const promptVariant = requestedVariant ?? settings.promptVariant;
   const requestedTopK = retrieveOptions.topK;
   retrieveOptions.topK ??= settings.topK;
@@ -139,7 +143,7 @@ export async function retrieveForQuestion(
       "type":"step",
       "step": "rewrite"
       });
-      searchQuestion = (await rewriteFollowUp(history, question, signal)) ?? undefined;
+      searchQuestion = await rewriteFollowUp(history, question, signal, model) || undefined;
       signal?.throwIfAborted();
     } 
     
