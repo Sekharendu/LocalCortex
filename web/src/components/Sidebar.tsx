@@ -15,8 +15,10 @@ import {
   PencilIcon,
   PlusIcon,
   TrashIcon,
+  SpaceIcon,
 } from "./Icons";
-import { Folder, FolderOpen, Library, RotateCw, Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+// import { Folder, FolderOpen, Library, RotateCw, Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { Library, RotateCw, Search, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import { AccountMenu } from "./AccountMenu";
 import { SidebarResizer } from "./SidebarResizer";
 import { Menu, MenuHeading } from "./Menu";
@@ -327,7 +329,8 @@ function SpaceSection(props: SpaceSectionProps) {
         {/* Folder and name are one toggle: open folder = chats shown. (A new chat in
             this Space is the + button.) */}
         <button className="space-toggle" onClick={onToggle} aria-expanded={!collapsed} title={collapsed ? `Show chats in ${space.name}` : `Hide chats in ${space.name}`}>
-          {collapsed ? <Folder size={16} aria-hidden="true" /> : <FolderOpen size={16} aria-hidden="true" />}
+          {/* collapsed ? <Folder size={16} aria-hidden="true" /> : <FolderOpen size={16} aria-hidden="true" /> */}
+          <SpaceIcon size={16} filled={collapsed} />
           <span className="space-name">{space.name}</span>
         </button>
         <div className="space-actions">

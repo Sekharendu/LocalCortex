@@ -325,3 +325,13 @@ Direction: the site root is now the landing page (`landing/`, React + Vite + GSA
 Reason: the product needs a front page that shows what it does (the 0.63 gate, the answer pipeline, the measured results) before the reader reaches the reference docs, on the domain people already have.
 
 Alternatives: the docs on a subdomain (docs.localcortex.space; rejected: a second Pages site and DNS record for no gain); keep the docs at the root and put the landing page elsewhere (rejected: the root is where visitors land); a client-side redirect page per old docs path (rejected: the single 404 redirect covers every path).
+
+## 2026-12-16 — A Space's icon is a planet, not a folder
+
+Status: approved by the user on 2026-12-16.
+
+Direction: the icon beside each Space in the sidebar is a Fluent UI System Icons planet (from https://www.shadcn.io/icons/fluent; MIT, Microsoft Corporation), in place of the lucide folder / open folder: planet-20-filled while the Space is closed, planet-20-regular (outline) while it is open, switching as it toggles. Both paths are copied into `SpaceIcon` (prop `filled`) in `web/src/components/Icons.tsx` with a 0.65 stroke around Fluent's filled outline, so its lines are as heavy as the stroke-2 lucide icons beside it. The old folder drawing and the lucide import stay as comments. Every other icon is unchanged.
+
+Reason: LocalCortex calls these groups Spaces, not folders; a planet fits the name and the shooting-star logo.
+
+Alternatives: switch every icon to Fluent (tried, then reverted at the user's request, keeping the existing icons); keep the folder.
