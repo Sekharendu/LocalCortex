@@ -1990,7 +1990,7 @@ button:disabled {
 
 .sheet-head .sheet-title {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   min-width: 0;
   font-size: 13px;
@@ -2006,7 +2006,6 @@ button:disabled {
 .count-badge {
   flex: none;
   color: var(--text-faint);
-  font-size: 12px;
   font-weight: 400;
 }
 
@@ -2301,6 +2300,7 @@ button:disabled {
 .orbit {
   flex: none;
   display: block;
+  overflow: visible;
 }
 
 .orbit-track {
@@ -2397,6 +2397,9 @@ button:disabled {
 }
 
 .usage-models-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--text-faint);
   font-size: 12px;
 }

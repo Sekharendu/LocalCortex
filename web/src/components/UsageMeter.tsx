@@ -19,8 +19,8 @@ function shortFromNow(iso: string): string {
 
 const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
-/** A ring that shows the share left, starting at 12 o'clock. */
-function Orbit({ size, stroke, left, star = false }: { size: number; stroke: number; left: number; star?: boolean }) {
+/** A ring that fills with the share used, starting at 12 o'clock. */
+function Orbit({ size, stroke, share, star = false }: { size: number; stroke: number; share: number; star?: boolean }) {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
   const mid = size / 2;
@@ -28,7 +28,7 @@ function Orbit({ size, stroke, left, star = false }: { size: number; stroke: num
   return (
     <svg className="orbit" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
       <circle className="orbit-track" cx={mid} cy={mid} r={r} fill="none" strokeWidth={stroke} />
-      {left > 0 && (
+      {share > 0 && (
         <circle
           className="orbit-arc"
           cx={mid}
@@ -37,7 +37,7 @@ function Orbit({ size, stroke, left, star = false }: { size: number; stroke: num
           fill="none"
           strokeWidth={stroke}
           strokeLinecap="round"
-          strokeDasharray={`${left * c} ${c}`}
+          strokeDasharray={`${share * c} ${c}`}
           transform={`rotate(-90 ${mid} ${mid})`}
         />
       )}
@@ -52,7 +52,7 @@ function Orbit({ size, stroke, left, star = false }: { size: number; stroke: num
 }
 
 /**
- * The account's answer budget on the line under the message box: a small ring (the share left) and
+ * The account's answer budget on the line under the message box: a small ring (the share used) and
  * a word, opening a popover with the neurons, when the oldest use frees up, and the split by model.
  * Hidden when answers don't go through the LocalCortex proxy (no budget to show).
  */
@@ -79,10 +79,10 @@ export function UsageMeter() {
   }, [open, refresh]);
 
   if (!usage) return null;
-  const left = usage.limit > 0 ? Math.max(0, Math.min(1, usage.remaining / usage.limit)) : 0;
-  const leftPct = Math.round(left * 100);
+  const used = usage.limit > 0 ? Math.max(0, Math.min(1, usage.used / usage.limit)) : 1;
+  const usedPct = Math.round(used * 100);
   const full = usage.remaining <= 0;
-  const level = full ? "full" : leftPct <= 20 ? "low" : "ok";
+  const level = full ? "full" : usedPct >= 80 ? "low" : "ok";
   const models = Object.entries(usage.byModel).sort((a, b) => b[1] - a[1]);
 
   const pill = full
@@ -90,8 +90,8 @@ export function UsageMeter() {
       ? `Limit reached · back at ${clock(usage.nextFreeAt)}`
       : "Limit reached"
     : level === "low" && usage.nextFreeAt
-      ? `${leftPct}% left · more in ${shortFromNow(usage.nextFreeAt)}`
-      : `${leftPct}% left`;
+      ? `${usedPct}% used · more in ${shortFromNow(usage.nextFreeAt)}`
+      : `${usedPct}% used`;
 
   return (
     <div className="usage" ref={rootRef}>
@@ -103,7 +103,7 @@ export function UsageMeter() {
         onClick={() => setOpen((o) => !o)}
         title="Usage over the last 24 hours"
       >
-        <Orbit size={14} stroke={2} left={left} />
+        <Orbit size={16} stroke={2} share={used} />
         <span>{pill}</span>
       </button>
 
@@ -114,11 +114,11 @@ export function UsageMeter() {
             <span className="usage-sub">Rolling {usage.windowHours} hours</span>
           </div>
 
-          <div className="usage-hero" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={leftPct} aria-label="Share of the limit left">
-            <Orbit size={96} stroke={4} left={left} star />
+          <div className="usage-hero" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPct} aria-label="Share of the limit used">
+            <Orbit size={96} stroke={4} share={used} star />
             <div>
-              <span className={`usage-big${full ? " usage-big-full" : ""}`}>{leftPct}%</span>
-              <span className="usage-big-label">left</span>
+              <span className={`usage-big${full ? " usage-big-full" : ""}`}>{usedPct}%</span>
+              <span className="usage-big-label">used</span>
             </div>
           </div>
 
@@ -139,7 +139,10 @@ export function UsageMeter() {
 
           {models.length > 0 && (
             <div className="usage-models">
-              <span className="usage-models-title">By answer model</span>
+              <div className="usage-models-title">
+                <span>By answer model</span>
+                <span>Neurons</span>
+              </div>
               <ul>
                 {models.map(([name, n]) => (
                   <li key={name}>
