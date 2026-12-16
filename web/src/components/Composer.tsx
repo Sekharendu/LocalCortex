@@ -218,10 +218,6 @@ export function Composer({ onSend, onStreamAction, streamPhase, disabledReason =
           <button type="button" className="send-btn" onClick={onStreamAction} aria-label="Stop answering" title="Stop">
             <StopIcon />
           </button>
-        ) : streamPhase === "revealing" ? (
-          <button type="button" className="send-btn reveal-btn" onClick={onStreamAction}>
-            Show full answer
-          </button>
         ) : (
           <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" title="Send (Enter)">
             <ArrowUpIcon width={16} height={16} aria-hidden="true"/>

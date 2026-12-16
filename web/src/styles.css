@@ -1041,12 +1041,6 @@ button:disabled {
   color: var(--text-faint);
 }
 
-.reveal-btn {
-  width: auto;
-  padding: 0 12px;
-  font-size: var(--text-small);
-}
-
 .jump-btn {
   position: absolute;
   left: 50%;
