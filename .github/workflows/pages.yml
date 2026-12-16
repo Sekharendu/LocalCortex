@@ -1,12 +1,14 @@
-name: Docs site
+name: Website
 
-# Builds site/ and publishes it to GitHub Pages at
-# https://localcortex.space/
+# Builds the landing page (landing/, served at /) and the docs (site/, served at
+# /docs/) and publishes them to GitHub Pages at https://localcortex.space/
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "landing/**"
+      - "scripts/build-pages.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -31,13 +33,11 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The custom domain serves assets and router links from the domain root.
-      - run: pnpm build:site
-        env:
-          SITE_BASE: /
+      # Landing page at the domain root, docs under /docs/ (see scripts/build-pages.mjs).
+      - run: pnpm build:pages
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site/dist
+          path: pages-dist
 
   deploy:
     needs: build

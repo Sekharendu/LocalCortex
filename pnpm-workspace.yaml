@@ -1,6 +1,7 @@
 packages:
   - web
   - site
+  - landing
 
 allowBuilds:
   '@firebase/util': false

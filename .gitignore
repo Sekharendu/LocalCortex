@@ -91,3 +91,6 @@ eval/**/tmp/
 /docs/previews/
 /docs/coding-agent-session-*.md
 /docs/session-log-*.md
+
+# combined landing + docs build for GitHub Pages (pnpm build:pages)
+pages-dist/

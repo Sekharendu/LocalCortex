@@ -21,7 +21,7 @@ const pageModules = import.meta.glob("./pages/**/*.mdx", { eager: true }) as Rec
 const mdxComponents: MDXComponents = {
   pre: CodeBlock,
   // Internal markdown links go through the router so they pick up the base
-  // path (/LocalCortex/ on GitHub Pages); a plain <a href="/x"> would skip it.
+  // path (/docs/ on localcortex.space); a plain <a href="/x"> would skip it.
   a: ({ href, ...props }) =>
     href?.startsWith("/") ? <Link to={href} {...props} /> : <a href={href} {...props} />,
   // Markdown tables get a frame that scrolls sideways on phones.

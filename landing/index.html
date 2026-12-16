@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href="https://localcortex.space/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="LocalCortex" />
+    <meta property="og:title" content="LocalCortex: answers from your files, or none at all" />
+    <meta property="og:description" content="Upload .txt, .md, .pdf or .docx files and ask questions. Every answer comes with its sources, and when your files don't hold the answer, LocalCortex says so." />
+    <meta property="og:url" content="https://localcortex.space/" />
+    <meta property="og:image" content="https://localcortex.space/og-image.png" />
+    <meta property="og:image:width" content="2400" />
+    <meta property="og:image:height" content="1254" />
+    <meta property="og:image:alt" content="LocalCortex chat UI answering questions about an employee handbook, with 98% answers correct and 14/14 off-topic questions refused" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://localcortex.space/og-image.png" />
+    <title>LocalCortex — answers from your files, or none at all</title>
+    <meta name="description" content="Upload .txt, .md, .pdf or .docx files and ask questions. Every answer comes with its sources, and when your files don't hold the answer, LocalCortex says so." />
+    <script>
+      // Before first paint: reduced motion, and the loader only on the first visit of a session.
+      (function () {
+        var d = document.documentElement;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { d.classList.add("rm"); return; }
+        try { if (!sessionStorage.getItem("lc-landing-v1")) d.classList.add("ld"); } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

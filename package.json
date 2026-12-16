@@ -23,7 +23,11 @@
     "dev:site": "pnpm --filter site dev",
     "build:site": "pnpm --filter site build",
     "preview:site": "pnpm --filter site preview",
-    "typecheck:site": "pnpm --filter site typecheck"
+    "typecheck:site": "pnpm --filter site typecheck",
+    "dev:landing": "pnpm --filter landing dev",
+    "build:landing": "pnpm --filter landing build",
+    "typecheck:landing": "pnpm --filter landing typecheck",
+    "build:pages": "node scripts/build-pages.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",

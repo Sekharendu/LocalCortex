@@ -315,3 +315,13 @@ Direction:
 - It shows a percentage, not "answers left": answers cost different amounts and the app has no per-answer cost to divide by.
 
 Alternatives: keep the segmented bar in the sidebar footer (rejected: a crowded footer); "stars left" sky of 40 stars and a shooting-star tail bar (drawn, not chosen); a ring around the sidebar logo (rejected: turns the brand mark into a gauge).
+
+## 2026-12-16 — localcortex.space opens on a landing page; the docs move to /docs
+
+Status: approved by the user on 2026-12-16.
+
+Direction: the site root is now the landing page (`landing/`, React + Vite + GSAP, a pnpm workspace package) and the documentation site (`site/`) is built with `SITE_BASE=/docs/` and served under `/docs`. `pnpm build:pages` (`scripts/build-pages.mjs`) builds both into `pages-dist/` (landing at the root, docs in `docs/`), and the "Website" workflow (`.github/workflows/pages.yml`) deploys that folder to GitHub Pages. GitHub Pages only reads the root `404.html`, so it is the docs' 404 page with a small script added: any path outside `/docs` is sent to the same path under `/docs` (old links such as `/quickstart` keep working), and a missing page under `/docs` shows the docs' "Page not found". The landing links to the docs in the same tab and to GitHub in a new one. The docs' look and content are unchanged for now; retheming them comes later.
+
+Reason: the product needs a front page that shows what it does (the 0.63 gate, the answer pipeline, the measured results) before the reader reaches the reference docs, on the domain people already have.
+
+Alternatives: the docs on a subdomain (docs.localcortex.space; rejected: a second Pages site and DNS record for no gain); keep the docs at the root and put the landing page elsewhere (rejected: the root is where visitors land); a client-side redirect page per old docs path (rejected: the single 404 redirect covers every path).

@@ -19,6 +19,7 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run typecheck:test
       - run: pnpm typecheck:web
+      - run: pnpm typecheck:landing
       # No Ollama / Qdrant / Postgres here: the live-stack tests skip themselves,
       # the offline ones (loader, chunker, prompt, refusal, ...) run.
       - run: pnpm test

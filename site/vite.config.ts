@@ -6,8 +6,8 @@ import rehypeSlug from "rehype-slug";
 import rehypeShiki from "@shikijs/rehype";
 import { remarkHeadings } from "./src/lib/remark-headings";
 
-// GitHub Pages serves the site from /LocalCortex/; every other host (Vercel,
-// local dev) serves it from /. SITE_BASE lets the one build target either.
+// localcortex.space serves the docs from /docs/ (the landing page is at /); other hosts (Vercel,
+// local dev) serve it from /. SITE_BASE lets the one build target either.
 const base = process.env.SITE_BASE ?? "/";
 
 export default defineConfig({

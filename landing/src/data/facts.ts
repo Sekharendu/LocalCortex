@@ -1,0 +1,72 @@
+// Real LocalCortex facts, each with the file it comes from. Nothing here is invented;
+// historical numbers are labelled as such where they are shown.
+
+// The docs live on the same site, under /docs (localcortex.space/docs).
+export const DOCS = "/docs";
+export const GITHUB = "https://github.com/Sekharendu/LocalCortex";
+
+/** Off-site links open in a new tab; the docs open in this one. */
+export const newTab = (href: string) =>
+  /^https?:/.test(href) ? { target: "_blank", rel: "noreferrer" } : {};
+
+export const links = {
+  quickstart: `${DOCS}/quickstart`,
+  usingApp: `${DOCS}/using-the-app`,
+  ingestion: `${DOCS}/how-it-works/ingestion`,
+  retrieval: `${DOCS}/how-it-works/retrieval`,
+  answering: `${DOCS}/how-it-works/answering`,
+  memory: `${DOCS}/how-it-works/memory`,
+  architecture: `${DOCS}/how-it-works/architecture`,
+  quality: `${DOCS}/evaluation/measuring-quality`,
+  tried: `${DOCS}/evaluation/what-we-tried`,
+  api: `${DOCS}/reference/api`,
+};
+
+// src/generation/refusal.ts / promptBuilder.ts
+export const REFUSAL = "I could not find any relevant information in the knowledge base to answer this question.";
+
+// src/generation/models.ts — answer models on Cloudflare Workers AI, picked in the composer.
+export const models = [
+  { id: "gemma", name: "Gemma 4 26B", note: "Most accurate", isDefault: true },
+  { id: "glm", name: "GLM 4.7 Flash", note: "Slower on long answers", isDefault: false },
+  { id: "granite", name: "Granite 4.0 Micro", note: "Fastest, cheapest", isDefault: false },
+] as const;
+
+// eval/full-model-run-20261123/progress.md (updated 2026-12-10) and grade.md.
+// "Right" is a rough automatic grade, not a hand check.
+export const fullRun = {
+  date: "Dec 10, 2026",
+  questions: 1676,
+  sets: "QASPER (871) + RAGBench ordinary PDFs (805)",
+  rows: [
+    { model: "Gemma 4 26B", right: 1108, graded: 1672, pct: 66, withChunkPct: 73, seconds: 3.1, refusedPct: 15.0 },
+    { model: "GLM 4.7 Flash", right: 982, graded: 1672, pct: 59, withChunkPct: 65, seconds: 4.6, refusedPct: 10.8 },
+    { model: "Granite 4.0 Micro", right: 881, graded: 1674, pct: 53, withChunkPct: 58, seconds: 2.7, refusedPct: 22.3 },
+  ],
+};
+
+// AGENTS.md / docs measuring-quality.mdx — the first version, answering with local llama3 on CPU.
+export const v1 = {
+  label: "V1 · local llama3 on a laptop CPU · Sep 2026",
+  items: [
+    { value: "61/62", text: "answers read by hand and judged correct" },
+    { value: "14/14", text: "questions that should be refused were refused" },
+    { value: "10/10", text: "questions about missing topics refused (hallucination test)" },
+    { value: "105/113", text: "questions with the right passage ranked first" },
+  ],
+};
+
+// data/answer-style-2026-09-25T17-12-42-074Z.json (row 1) and
+// data/rerank-compare-2026-11-24T12-13-21-089Z.json (handbook set, first question).
+export const inspected = {
+  question: "How many vacation days do I get per year?",
+  score: 0.822, // its top match in the threshold calibration run
+  candidates: 20, // RERANK_CANDIDATES
+  toContext: 10, // RERANK_TOP_K; rerank-compare: on → rank 1, 10 returned
+  rankWithRerank: 1,
+  answer:
+    "Full-time employees accrue 15 days of paid vacation per year during their first five years of service. After five years, the accrual rate increases to 20 days per year.",
+  answerFrom: "answer style check, Sep 25 2026 (local llama3)",
+  source: "eval-corpus.txt",
+  followUp: { q: "And after five years?", a: "After five years, the accrual rate increases to 20 days per year." },
+};

@@ -1,0 +1,40 @@
+:root {
+  /* paper sheets */
+  --paper: #eeebe3;
+  --paper-2: #e6e2d7;
+  --ink: #121316;
+  --ink-muted: #55575e;
+  --ink-faint: #8b8c90;
+  --rule-paper: rgba(18, 19, 22, 0.14);
+  --gold-ink: #8a6a22; /* gold that holds contrast on paper */
+
+  /* dark sheets (the app's own colours) */
+  --dark: #090b0e;
+  --surface: #14171c;
+  --surface-2: #1b1f25;
+  --text: #ecedf0;
+  --muted: #a3a4ac;
+  --faint: #85878f;
+  --rule-dark: rgba(255, 255, 255, 0.1);
+
+  /* the one accent */
+  --gold: #fbe6b4;
+  --lavender: #dfe1ff;
+  --accent-gradient: linear-gradient(90deg, #fbe6b4 0%, #dfe1ff 100%);
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  --text-hero: clamp(44px, 7.4vw, 112px);
+  --text-display: clamp(34px, 4.6vw, 68px);
+  --text-title: clamp(24px, 2.4vw, 34px);
+  --text-lead: clamp(17px, 1.35vw, 20px);
+  --text-body: 16px;
+  --text-small: 14px;
+  --text-mono: 12px;
+
+  --r-sheet: 28px;
+  --gutter: clamp(20px, 4vw, 56px);
+  --max: 1360px;
+  --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+}
