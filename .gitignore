@@ -78,3 +78,16 @@ eval/**/tmp/
 /eval/table-detection-20261118/*
 /eval/test-a-calc-rule-20261118/*
 /eval/wording-gap-evidence-20261118/*
+# Playwright CLI output (may contain credentials)
+.playwright-cli/
+
+# Claude Code local config, skills and worktrees
+.claude/
+
+# Personal planning docs and UI preview media (local only)
+/docs/deferred-work.md
+/docs/ui-redesign-plan.md
+/docs/instructor-brief-ui-redesign.md
+/docs/previews/
+/docs/coding-agent-session-*.md
+/docs/session-log-*.md

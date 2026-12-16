@@ -1,4 +1,4 @@
-import type { AnswerModel, Citation, Conversation, ConversationSummary, DocumentRecord, Health, Space } from "./types";
+import type { AnswerModel, Conversation, ConversationSummary, DocumentRecord, Health, Space, StreamEvent } from "./types";
 
 const BASE = "/api";
 
@@ -104,10 +104,18 @@ export async function deleteConversation(id: string): Promise<void> {
 }
 
 export interface MessageStream {
-  citations: Citation[];
-  tokens: AsyncIterable<string>;
+  events: AsyncIterable<StreamEvent>;
 }
 
+function parseStatus(buffer: string, piece: string): { events: StreamEvent[]; rest: string }{
+  const parts = (buffer + piece).split("\n");
+  const events: StreamEvent[] = [];
+  const rest = parts.pop()?? "";
+  for(const part of parts){
+    part!="" && events.push(JSON.parse(part) as StreamEvent);
+  }
+  return {events, rest};
+}
 /**
  * Sends a message and resolves once the answer starts streaming. Failures before the
  * stream starts (400/404/503) reject with an ApiError; aborting `signal` stops the
@@ -116,38 +124,43 @@ export interface MessageStream {
 export async function sendMessage(id: string, content: string, model: string, signal: AbortSignal): Promise<MessageStream> {
   const res = await apiFetch(`/conversations/${encodeURIComponent(id)}/messages`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {"accept":"application/x-ndjson","content-type":"application/json"},
     body: JSON.stringify({ content, model }),
     signal,
   });
   if (!res.ok) throw await errorFrom(res);
   if (!res.body) throw new ApiError(res.status, "The response had no body to stream.");
 
-  let citations: Citation[] = [];
-  try {
-    citations = JSON.parse(res.headers.get("x-citations") ?? "[]") as Citation[];
-  } catch {
-    // a malformed header shouldn't lose the answer
-  }
-
   const body = res.body;
   async function* tokens() {
     const reader = body.getReader();
     const decoder = new TextDecoder();
     try {
+      let buffer = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         const text = decoder.decode(value, { stream: true });
-        if (text) yield text;
+        if (text) {
+          const {events, rest} = parseStatus(buffer, text);
+          buffer = rest;  
+          for(const event of events){
+            if(event.type == "error") throw new Error(event.message);
+            yield event;
+          } 
+        }
       }
-      const rest = decoder.decode();
-      if (rest) yield rest;
+      const tail = decoder.decode();
+        const {events} = parseStatus(buffer,tail+"\n");
+        for(const event of events){
+          if(event.type == "error") throw new Error(event.message);
+          yield event;
+        }
     } finally {
       reader.releaseLock();
     }
   }
-  return { citations, tokens: tokens() };
+  return { events: tokens()};
 }
 
 export async function listDocuments(spaceId: string): Promise<DocumentRecord[]> {

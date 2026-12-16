@@ -99,7 +99,7 @@ Reason: three SEC filings with 3,178–3,505 chunks failed to ingest because one
 
 ## 2026-11-17 — Chosen direction: local reranker blend, top 10 chunks to the answer model
 
-Status: chosen by the user; **not implemented in the app**. Implementation still needs its own plan and approval.
+Status: chosen by the user; implementation plan approved on 2026-11-24 ("Go ahead") and implemented that day on branch `v2/local-reranker`; committed there on 2026-12-05 (not yet on `main`). In the app the reranker runs in the API process (Node, `@huggingface/transformers`, `src/retrieval/localReranker.ts`), on by default (`RERANK_BACKEND=local|cloudflare|off`); if the model is missing or scoring fails it logs and keeps the search order. Node scores equal the Python reference exactly on identical batches (int8 scores shift slightly with batch composition). App check, retrieval only (`scripts/compare-rerank.ts`, no Cloudflare calls): handbook 58 questions, gold chunk first 54 → 55; large corpus 55 questions, 49 → 53; top 5 and in-context unchanged (all found); 5 questions moved up, none down; ~4–5 s extra per question.
 
 Direction: hybrid search top 20 inside the scoped document(s) → local bge-reranker-v2-m3 (int8, 545 MB, CPU) scores the 20 → order by a 50/50 blend of search rank and reranker rank (each term 1/(60 + rank)) → send the top 10 to the answer model through the usual context assembly.
 
@@ -143,6 +143,16 @@ Reason: in the 100-question comparison (`eval/model-swap-20261122/REPORT.md`), G
 Alternatives: one collection per Space (rejected: more collections to manage, and a Space's sparse-term statistics would live apart); Postgres document table (deferred: the evaluation scripts would need porting); a single fixed model (rejected by the user).
 
 Known limit: hybrid search counts keyword rarity (IDF) over the whole collection, not per Space. The rank-based fusion (dense weighted 2:1) and the dense-only relevance check limit the effect.
+
+## 2026-11-23 — Full three-model answer run under a daily Neuron cap
+
+Status: requested by the user and started on 2026-11-23. The scheduled task is registered; the run is in progress.
+
+Direction: answer all 1,676 evaluation questions with Granite 4.0 Micro, GLM 4.7 Flash and Gemma 4 26B on Cloudflare. The questions are QASPER dev 610 + test 261 and ordinary PDFs dev 565 + test 240. Prompts are frozen first with the final-test setup (hybrid top 20 → local reranker blend 50/50 → top 10 → `selectPassages` / `buildPrompt`), so all three models answer identical text. Neuron cap: 10,000 on 2026-11-23 (UTC day). From then on, 5,000 per UTC day, run by the Windows scheduled task "LocalCortex full model run" at 06:00 IST (runs on wake if missed). A per-call ledger stops the runner before the day's cap. The cap is raised only when the user asks. Files and how to read them: `eval/full-model-run-20261123/README.md`; live status: `progress.md` there.
+
+Reason: the Nov 22 comparison used 100 questions; the user wants all of them measured. The free tier (10,000 Neurons a day) can't cover the ~92,000 the full run needs in one day.
+
+Alternatives: pay for one day of overage (~$1; not what the user asked); a smaller sample (rejected: the user wants all questions); a Claude-app scheduled task (rejected: needs the app open; Windows Task Scheduler needs only node and the network).
 
 ## 2026-11-25 — User accounts: Supabase login + a Cloudflare Worker that holds the answer key
 
@@ -189,7 +199,7 @@ Direction: delete the optional Cloudflare `@cf/baai/bge-reranker-base` reranker 
 
 Alternatives: route it through the accounts Worker (rejected: unused, worse than local, and more Worker surface and per-user quota use); keep it off by default (rejected: dead code that still read local Cloudflare credentials).
 
-Note: the local reranker lives on `v2/local-reranker`, which still contains the Cloudflare backend (`RERANK_BACKEND=cloudflare`); merging the two branches needs that backend dropped there too.
+Note (merge of main, 2026-12-16): main's local reranker is kept and its `cloudflare` backend dropped, so `RERANK_BACKEND` is `local` or `off`. Original note: the local reranker lives on `v2/local-reranker`, which still contains the Cloudflare backend (`RERANK_BACKEND=cloudflare`); merging the two branches needs that backend dropped there too.
 
 ## 2026-11-26 — Per-user neuron budget over a rolling 24 hours, with a usage meter
 
@@ -222,6 +232,75 @@ Direction:
 
 Alternatives: pass Cloudflare's error text through (rejected: it names the account); retry automatically (rejected: the allowance takes hours to free up). Still open: keeping the evaluation run's spend from using the users' share (pause it, cap it over a rolling 24 hours, or a separate account), and an account-wide budget guard in the Worker.
 
+## 2026-12-08 — Icon library allowed in the web UI
+
+Status: approved by the user.
+
+Direction: the web UI may use `lucide-react` for icons. Existing hand-written SVGs in `web/src/components/Icons.tsx` stay.
+
+Reason: the user prefers a ready-made icon set for new UI (search, sidebar toggle) over drawing SVGs by hand.
+
+Alternatives: keep inline SVG only (the previous rule). lucide-react icons are bundled at build time and need no network, so the app still works offline.
+
+## 2026-12-10 — Files panel opens from the Files button, docked, closes with ✕
+
+Status: approved by the user.
+
+Direction: the Documents panel opens when the user clicks Files in the Space and closes only with its ✕ button. When open it is a docked card in a third grid column (260 px), not a sliding sheet with a backdrop.
+
+Reason: the user wants the files beside the chat while working, without a modal covering the screen, but not taking space when unused.
+
+Alternatives: always-open panel on chat screens (the original redesign plan, screen 06; dropped as taking space permanently); keep the sliding sheet with backdrop and Escape (the old behaviour).
+
+## 2026-12-15 — Logo: gold shooting star on a black sky
+
+Status: approved by the user.
+
+Direction: the LocalCortex logo is a shooting star: a warm near-white head (`#F6F0E2`) with a curved tail fading from `--accent-hover` to transparent `--accent`, and three small stars (gold and `--accent-cool`) on pure black. Source files are in `design/logo/` (`app-icon.svg`, `favicon.svg`, `logo-mark.svg`, `logo-lockup.svg`); the design sheet is the "LocalCortex logo" canvas. The web UI uses `web/public/favicon.svg` (the 16 px version: head and solid tail, no stars or glow) and `web/public/apple-touch-icon.png` (180 px, rendered from `app-icon.svg` with square corners). The sidebar mark is unchanged for now.
+
+Reason: the domain is localcortex.space and the user wanted the mark to read as space; a shooting star suggests an answer arriving out of the dark. It uses only colours the app already has.
+
+Alternatives: orbit-core marks, an eclipse, a ringed planet, a comet, a document planet, a keyhole sky and others (rejected across four rounds of sketches); the same star in oxblood (replaced by the app's gold at the user's request).
+
+## 2026-12-15 — One accent blend, one type scale, a 4 px spacing grid
+
+Status: approved by the user.
+
+Direction: every accented element uses the same gold → lavender blend, always gold on the left and lavender on the right (`--accent-gradient`: `#fbe6b4` → `#dfe1ff`, brighter than the old `#d2c5a8` / `#c8cbf1`). It fills the send and primary buttons, the headline word, links in answers, the live answer step, the indexing bar, and the borders of focused inputs and the drop zone. The message box border stays neutral grey (lighter while typing): the user found a gold outline on the chatbox too much. Where a browser can't draw a blend (the focus outline, selected text) or the element is too small to show one (dots), plain gold (`--accent`) stands in. Button labels are regular weight (400). Type is IBM Plex Sans in seven sizes (`--text-display` 32 … `--text-caption` 12; answers 16 px); mono is only for code and keyboard hints; Source Serif 4 is removed. Margins, padding and gaps sit on a 4 px scale (4, 8, 12, 16, 24, 32). The logo keeps its own colours.
+
+Reason: the user wanted both brand colours used together everywhere, like the "documents" headline, rather than each colour having its own job, in a brighter shade and always running in one direction; button text read too bold.
+
+Alternatives: sand for "you act" and lavender for "the model works" (rejected by the user); diagonal blend on the round send button (dropped for one direction everywhere); brightness steps A, B and D (C chosen; D faded toward white).
+
+## 2026-12-15 — Sidebar: two columns, Spaces over their chats, no date groups
+
+Status: approved by the user.
+
+Direction: the expanded sidebar sits on two columns. Icons start 20 px from the edge (New Space, each Space's folder, Files, the status dot) and every label starts at 48 px, so a chat title lines up under its Space's name. All rows end on one right edge. A Space row is an open or closed folder and the name in semibold white; clicking either shows or hides its chats (a new chat in the Space is the + button). Its chats have no icon, are regular weight in muted grey, and hang off a thin line dropped from the folder. The open chat is white on a lighter pill. Spaces are 16 px apart. The chat list is one list per Space, newest first; the "Today" / "Previous 7 days" / "Older" labels, the "Grouped by date / One list" option and the "Spaces" heading are removed, and the sort menu keeps only "Recent activity / Date created". The collapsed rail is unchanged.
+
+Reason: the user found it hard to tell Spaces from chats and to see where rows end. Chat titles started left of their Space's name, and rows ended at three different points. Date labels added a third kind of row between them.
+
+Alternatives: a close copy of the Claude desktop app's sidebar (rejected by the user: they wanted its clarity, not its look); keeping date groups as an option (removed at the user's request).
+
+## 2026-12-15 — Remove Llama 3 (local) as an answer model
+
+Status: requested by the user on 2026-12-15 ("remove the llama 3 from the main, and delete that stuff entirely"); removed by reverting `ac9c4e6` (history kept, not rewritten, at the user's choice).
+
+Direction: answers come only from the Cloudflare models again. The "Llama 3 (local)" option, its Ollama `/api/generate` streaming path, the `local` flag on `/models` and `tests/ollamaGeneration.test.ts` are gone. Ollama stays for embeddings (nomic-embed-text); the llama3 tokenizer still counts the context budget.
+
+Alternatives: rewrite `main`'s history to drop the commit (rejected by the user: force-pushing the shared branch would break branches and PRs built on it).
+
+## 2026-12-15 — Firebase login on main, with an avatar menu at the bottom of the sidebar
+
+Status: requested by the user on 2026-12-15 ("Bring login to main"; menu holds "nothing other than" name/email and sign out). Branch `v2/login-avatar`.
+
+Direction:
+- **Login only** from the `v2/accounts` WIP (Firebase email/password, Google, GitHub; per-user Spaces, migration `003_users.sql`; `GET /auth/config`; token check on every other route). On when `FIREBASE_PROJECT_ID` is set, single-user as before when it isn't.
+- **Not brought over:** the Cloudflare Worker proxy and per-user neuron budget (`worker/`, `/usage`, `UsageMeter`), and the removal of the hosted Cloudflare reranker. Main keeps that reranker as `RERANK_BACKEND=cloudflare`. Both stay on `v2/accounts`.
+- **Avatar menu** (`web/src/components/AccountMenu.tsx`, replacing the plain email + "Log out" row): the provider's profile picture (initial when there is none or it fails to load) with name and email at the bottom of the open sidebar, the picture alone in the collapsed rail. Clicking opens a small menu with name, email and Sign out. The menu is `position: fixed` because the sidebar clips overflow for its open/close slide.
+- `003_users.sql` keeps its number next to `003_failed_reason.sql`: the shared local database has already applied it under that name, and migrations are tracked by file name.
+
+Alternatives: build the menu with a placeholder user on the design branch (rejected by the user in favour of real login); usage, service health or shortcuts in the menu (not wanted).
 
 ## 2026-12-16 — Usage meter moves under the message box, as an orbit
 

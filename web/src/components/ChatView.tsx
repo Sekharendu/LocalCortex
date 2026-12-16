@@ -15,7 +15,8 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
   const { stream, models, model, setModel } = useChat();
   const docs = useDocuments();
   const { usage } = useUsage();
-  const noDocuments = docs.loaded && docs.documents.length === 0;
+  const spaceUploads = docs.uploads.filter((u) => u.spaceId === docs.spaceId && (u.status === "queued" || u.status === "indexing"));
+  const noDocuments = docs.loaded && docs.documents.length === 0 && spaceUploads.length === 0;
   return (
     <div className="empty">
       <div className="empty-inner new-chat-intro">
@@ -30,13 +31,7 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
           onModelChange={setModel}
         />
         {noDocuments ? (
-          <p className="empty-sub">
-            This Space has no files yet, so answers have nothing to draw on.{" "}
-            <button className="link-btn" onClick={() => docs.setPanelOpen(true)}>
-              Add files
-            </button>{" "}
-            to get started.
-          </p>
+          <p className="empty-sub">This Space has no files yet, so answers have nothing to draw on. Add some with + to get started.</p>
         ) : (
           <div className="composer-foot">
             <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
@@ -137,11 +132,12 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
     <>
       <div className="thread" ref={scrollRef} onScroll={onScroll}>
         <div className="thread-inner">
-          {messages.map((m) => (
+          {messages.map((m, i) => (
             <MessageView
               key={m.id}
               message={m}
               onRetry={!live && !failure && m === last && m.status === "error" ? () => retry(id, model) : undefined}
+              prevMessage={i>=1?messages[i-1]:undefined}
             />
           ))}
           {live && <LiveAnswer stream={live} />}

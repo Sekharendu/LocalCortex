@@ -85,6 +85,13 @@ export async function* parseNdjsonStream(
 }
 
 
+// takes status as input and returns its appt. error message.
+export function cloudflareErrorMessage(status : number){
+  if(status === 429) return "Cloudflare's rate limit was reached. Wait a minute or pick another model. (HTTP 429)";
+  else if( status === 401 || status === 403 ) return `Cloudflare generation returned HTTP ${status} : check backend credentials and Workers AI permissions`; 
+  else return `Cloudflare generation returned HTTP ${status}`;
+}
+
 export interface GenerateOptions {
   system?: string;
   timeoutMs?: number;
@@ -163,7 +170,7 @@ function failureHint(status: number, proxied: boolean, kind: RefusalKind = null)
   if (kind === "allocation") return " (today's free Cloudflare answer allowance is used up for everyone; answers resume once it frees up, within 24 hours)";
   if (!proxied) return status === 401 || status === 403 ? " (check backend credentials and Workers AI permissions)" : "";
   if (status === 401) return " (sign in again)";
-  if (kind === "limit") return " (your 24-hour usage limit is used up; Usage in the sidebar shows when it frees up)";
+  if (kind === "limit") return " (your 24-hour usage limit is used up; the usage meter under the message box shows when it frees up)";
   if (status === 429) return " (Cloudflare is busy; try again shortly)";
   return "";
 }
@@ -257,6 +264,8 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
         // Do not echo provider bodies: they may contain sensitive request data.
         const kind = response.status === 429 ? await refusalKind(response, target.proxied) : null;
         if (response.status !== 429) await response.body?.cancel().catch(() => {});
+        // Direct Cloudflare with no special refusal: the plain wording from main.
+        if (!target.proxied && kind === null) throw new GenerationError(cloudflareErrorMessage(response.status));
         const via = target.proxied ? "LocalCortex proxy" : "Cloudflare generation";
         throw new GenerationError(`${via} returned HTTP ${response.status}${failureHint(response.status, target.proxied, kind)}`);
       }

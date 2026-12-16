@@ -23,6 +23,10 @@ export type AuthStatus = "loading" | "disabled" | "signedOut" | "signedIn" | "er
 export interface AuthState {
   status: AuthStatus;
   email: string | null;
+  /** Display name from the sign-in provider (Google/GitHub), if it gave one. */
+  name: string | null;
+  /** Profile picture URL from the sign-in provider, if it gave one. */
+  photoUrl: string | null;
   userId: string | null;
   /** Set when /auth/config couldn't be read (API down). */
   error: string | null;
@@ -109,6 +113,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       status,
       email: user?.email ?? null,
+      name: user?.displayName ?? null,
+      photoUrl: user?.photoURL ?? null,
       userId: user?.uid ?? null,
       error,
       async signIn(email, password) {

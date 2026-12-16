@@ -3,8 +3,10 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { citationLabel, friendlyError, splitErrorFooter } from "../lib/format";
 import type { ActiveStream } from "../state/chat";
-import type { Citation, Message } from "../types";
+import type { Citation, Message, stepName } from "../types";
 import { AlertIcon, CheckIcon, CopyIcon, FileIcon, RetryIcon } from "./Icons";
+import { useChat } from "../state/chat";
+import { formatDuration } from "../lib/format";
 
 const Answer = memo(function Answer({ text }: { text: string }) {
   return (
@@ -41,6 +43,22 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+function ResponseInfo({message, prevMessage}:{message:Message, prevMessage:Message }){
+  const time = formatDuration(Date.parse(message.createdAt) - Date.parse(prevMessage.createdAt));
+  const { models } = useChat();
+  const modelName = models.find((m) => m.key === message.model)?.label;
+  return(
+    <>
+      {message.role ==="assistant" ? (
+        <>
+        <i><span>{modelName ?? message.model}</span> <span> · </span> <span>{time}</span></i>
+        </>
+      ): null
+      }
+    </>
+  )
+}
+
 function Citations({ citations }: { citations: Citation[] }) {
   if (citations.length === 0) return null;
   return (
@@ -73,9 +91,10 @@ interface MessageViewProps {
   message: Message;
   /** Offered on the last turn only. */
   onRetry?: () => void;
+  prevMessage: Message | undefined;
 }
 
-export const MessageView = memo(function MessageView({ message, onRetry }: MessageViewProps) {
+export const MessageView = memo(function MessageView({ message, onRetry, prevMessage }: MessageViewProps) {
   if (message.role === "user") {
     return (
       <div className="turn turn-user">
@@ -84,12 +103,13 @@ export const MessageView = memo(function MessageView({ message, onRetry }: Messa
     );
   }
 
-  // A failure before streaming started is saved with the error text as its content and
-  // no citations; one partway through keeps the partial answer.
+  // A failure before streaming started is saved with empty content and no citations; one
+  // partway through keeps the partial answer. Both carry the reason in failedReason (null on
+  // messages saved before migration 003).
   if (message.status === "error" && message.citations === null) {
     return (
       <div className="turn turn-assistant">
-        <ErrorLine text={message.content || "Couldn't answer."} onRetry={onRetry} />
+        <ErrorLine text={message.failedReason || "Couldn't answer."} onRetry={onRetry} />
       </div>
     );
   }
@@ -98,29 +118,58 @@ export const MessageView = memo(function MessageView({ message, onRetry }: Messa
     <div className="turn turn-assistant">
       {message.content && <Answer text={message.content} />}
       {message.status === "interrupted" && <p className="muted-note">Stopped</p>}
-      {message.status === "error" && <ErrorLine text="The answer failed partway through." onRetry={onRetry} />}
+      {message.status === "error" && <ErrorLine text={message.failedReason ||  "The answer failed partway through."} onRetry={onRetry} />}
       {message.status === null && (
         <div className="answer-meta">
           <CopyButton text={message.content} />
           <Citations citations={message.citations ?? []} />
+          {prevMessage && <ResponseInfo message={message} prevMessage={prevMessage}/>}
         </div>
       )}
     </div>
   );
 });
 
-function Thinking({ since }: { since: number }) {
+function rephraseStep(step: stepName){
+  switch(step){
+    case "rewrite":
+      return "Ears up, decoding you…";
+    case "search":
+      return "Prowling your documents…";
+    case "rerank":
+      return "Sniffing out the best…";
+    case "context":
+      return "Piling up the finds…";
+    case "generate":
+      return "Purring out an answer…";
+  }
+}
+
+function Thinking({ since, step }: { since: number; step: ActiveStream["step"] }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
   const seconds = Math.max(0, Math.floor((now - since) / 1000));
+
+  // One row per step: finished steps get a check, the current one the pulsing
+  // dot and the timer. Before the first step arrives, a placeholder is current.
+  const labels = step.length > 0 ? step.map(rephraseStep) : ["Waking the cat..."];
+  const last = labels.length - 1;
+
   return (
-    <div className="thinking">
-      <span className="thinking-dot" />
-      Thinking…{seconds >= 2 && <span className="thinking-time">{seconds}s</span>}
-    </div>
+    <ul className="thinking status-list">
+      {labels.map((label, i) => (
+        <li key={i} className={i === last ? "status-current" : "status-done"}>
+          <span className="status-marker" aria-hidden="true">
+            {i === last ? <span className="thinking-dot" /> : <CheckIcon />}
+          </span>
+          <span className="status-text">{label}</span>
+          {i === last && seconds >= 2 && <span className="thinking-time">{seconds}s</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -130,7 +179,7 @@ export function LiveAnswer({ stream }: { stream: ActiveStream }) {
   return (
     <div className="turn turn-assistant" aria-live="polite" aria-busy={!error}>
       {stream.firstTokenAt === null ? (
-        <Thinking since={stream.startedAt} />
+        <Thinking since={stream.startedAt} step = {stream.step} />
       ) : (
         <div className={error ? undefined : "streaming"}>
           <Answer text={text} />

@@ -1,6 +1,79 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import type { AnswerModel } from "../types";
-import { CheckIcon, ChevronDownIcon, StopIcon } from "./Icons";
+import { useDocuments } from "../state/documents";
+import { SUPPORTED_EXTENSIONS, type AnswerModel } from "../types";
+import { CheckIcon, ChevronDownIcon, StopIcon, ArrowUpIcon, PlusIcon } from "./Icons";
+import { ConfirmDialog } from "./Modal";
+
+/** The + button: picks files and uploads them to the current Space, then opens the Files panel to show them. */
+function AddFilesButton() {
+  const { documents, uploads, spaceId, enqueue, setPanelOpen } = useDocuments();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [duplicates, setDuplicates] = useState<{ all: File[]; dupes: string[] } | null>(null);
+
+  function upload(files: File[]) {
+    enqueue(files);
+    setPanelOpen(true);
+  }
+
+  // Re-uploading makes a second copy (ingest isn't idempotent), so ask first.
+  function add(files: File[]) {
+    if (files.length === 0) return;
+    const taken = new Set([
+      ...documents.map((d) => d.source),
+      ...uploads.filter((u) => u.spaceId === spaceId && u.status !== "failed").map((u) => u.file.name),
+    ]);
+    const dupes = files.filter((f) => taken.has(f.name)).map((f) => f.name);
+    if (dupes.length > 0) setDuplicates({ all: files, dupes });
+    else upload(files);
+  }
+
+  const types = SUPPORTED_EXTENSIONS.join(" ");
+  return (
+    <>
+      <button
+        type="button"
+        className="add-files-btn"
+        aria-label="Add files"
+        title={`Add files (${types})`}
+        onClick={() => inputRef.current?.click()}
+      >
+        <PlusIcon width={17} height={17} aria-hidden="true" />
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        hidden
+        accept={SUPPORTED_EXTENSIONS.join(",")}
+        onChange={(e) => {
+          add([...(e.target.files ?? [])]);
+          e.target.value = "";
+        }}
+      />
+      {duplicates && (
+        <ConfirmDialog
+          title="Upload again?"
+          confirmLabel="Upload anyway"
+          onConfirm={() => {
+            upload(duplicates.all);
+            setDuplicates(null);
+          }}
+          onCancel={() => {
+            const fresh = duplicates.all.filter((f) => !duplicates.dupes.includes(f.name));
+            if (fresh.length > 0) upload(fresh);
+            setDuplicates(null);
+          }}
+        >
+          <p>
+            <strong>{duplicates.dupes.join(", ")}</strong> {duplicates.dupes.length === 1 ? "is" : "are"} already in this Space.
+            Uploading again adds a second copy.
+            {duplicates.all.length > duplicates.dupes.length && " Cancel uploads only the new files."}
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}
 
 interface ModelPickerProps {
   models: AnswerModel[];
@@ -132,7 +205,10 @@ export function Composer({ onSend, onStreamAction, streamPhase, disabledReason =
         aria-label="Message"
       />
       <div className="composer-actions">
-        {model && onModelChange && <ModelPicker models={models} value={model} onChange={onModelChange} />}
+        <div className="composer-tools">
+          <AddFilesButton />
+          {model && onModelChange && <ModelPicker models={models} value={model} onChange={onModelChange} />}
+        </div>
         {!streamPhase && !disabledReason && (
           <span className="composer-hint" aria-hidden="true">
             ↵ send · ⇧↵ new line
@@ -148,7 +224,7 @@ export function Composer({ onSend, onStreamAction, streamPhase, disabledReason =
           </button>
         ) : (
           <button type="submit" className="send-btn" disabled={!canSend} aria-label="Send" title="Send (Enter)">
-            <span aria-hidden="true">↗</span>
+            <ArrowUpIcon width={16} height={16} aria-hidden="true"/>
           </button>
         )}
       </div>

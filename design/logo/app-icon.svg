@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" role="img" aria-label="LocalCortex">
+  <defs>
+    <linearGradient id="lc-tail" x1="46" y1="18" x2="10" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E1D5BB" stop-opacity="0.95"/>
+      <stop offset="0.55" stop-color="#D2C5A8" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#D2C5A8" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="lc-glow" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="2.4"/>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#000"/>
+  <circle cx="14" cy="14" r="1.3" fill="#C8CBF1"/>
+  <circle cx="28" cy="9.5" r="0.8" fill="#C8CBF1" opacity="0.6"/>
+  <circle cx="53" cy="50" r="1" fill="#D2C5A8" opacity="0.8"/>
+  <path d="M47.6 19.5 Q30.5 39.5 10 56 Q28.5 37.5 44.4 16.5 Z" fill="url(#lc-tail)"/>
+  <circle cx="46" cy="18" r="5" fill="#D2C5A8" opacity="0.55" filter="url(#lc-glow)"/>
+  <circle cx="46" cy="18" r="3.2" fill="#F6F0E2"/>
+</svg>
