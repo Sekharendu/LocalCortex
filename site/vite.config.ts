@@ -48,6 +48,8 @@ export default defineConfig({
   // Read by the `vite-react-ssg` CLI at build time.
   ssgOptions: {
     script: "async",
-    formatting: "prettify",
+    // No "prettify": indenting the pre-rendered HTML adds whitespace text
+    // nodes React never rendered, so hydration failed (React error #418).
+    formatting: "none",
   },
 });

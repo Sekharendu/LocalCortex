@@ -3,32 +3,33 @@ import { SunIcon, MoonIcon } from "./Icons";
 
 type Theme = "light" | "dark";
 
-function readStoredTheme(): Theme | null {
-  try {
-    const stored = localStorage.getItem("theme");
-    return stored === "light" || stored === "dark" ? stored : null;
-  } catch {
-    // Private browsing / blocked storage — fall back to the system preference.
-    return null;
-  }
-}
-
-function systemTheme(): Theme {
-  if (typeof window === "undefined") return "dark";
-  return window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+// The page's theme is set before first paint by the inline script in index.html
+// (stored choice, else the system preference). The pre-rendered HTML can't know
+// it, so the button renders as "dark" first, like the server did, and picks up
+// the real theme after hydration; reading it during render made the light
+// theme fail hydration (React error #418).
+function currentTheme(): Theme {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>(() => readStoredTheme() ?? systemTheme());
+  const [theme, setTheme] = useState<Theme>("dark");
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    setTheme(currentTheme());
+    setReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
     document.documentElement.dataset.theme = theme;
     try {
       localStorage.setItem("theme", theme);
     } catch {
       // Per-viewer convenience only; nothing breaks if it can't be saved.
     }
-  }, [theme]);
+  }, [theme, ready]);
 
   return (
     <button
