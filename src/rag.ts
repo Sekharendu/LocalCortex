@@ -6,7 +6,6 @@ import { rewriteFollowUp } from "./generation/rewrite.js";
 import { countTokens } from "./generation/tokens.js";
 import { assembleContext } from "./retrieval/context.js";
 import { contextConfig, retrievalConfig, rewriteConfig, rerankConfig, answerSettings, answerConfig, type AnswerProfile } from "./config.js";
-import { rerank } from "./retrieval/reranker.js";
 import { rerankLocal } from "./retrieval/localReranker.js";
 import { expandAcronyms } from "./retrieval/acronyms.js";
 import type { Citation } from "./types.js";
@@ -118,7 +117,6 @@ export async function retrieveForQuestion(
     ? requestedTopK ?? rerankConfig.finalTopK
     : retrieveOptions.topK ?? retrievalConfig.topK;
   if (rerankBackend === "local") retrieveOptions.topK = Math.max(rerankConfig.candidateLimit, finalTopK);
-  else if (rerankBackend === "cloudflare") retrieveOptions.topK = 50;
   signal?.throwIfAborted();
   let chunks: RetrievedChunk[];
   let searchQuestion: string | undefined;
@@ -163,10 +161,8 @@ export async function retrieveForQuestion(
       : previousQuestion?.trim()
         ? `${expandAcronyms(previousQuestion)}\n${expandAcronyms(question)}`
         : expandAcronyms(question);
-    // Local failures keep the search order (logged); the hosted reranker's errors propagate.
-    chunks = rerankBackend === "local"
-      ? await rerankLocal(rerankQuestion, chunks, finalTopK, signal)
-      : await rerank(rerankQuestion, chunks, finalTopK, signal);
+    // Failures keep the search order (logged).
+    chunks = await rerankLocal(rerankQuestion, chunks, finalTopK, signal);
     signal?.throwIfAborted();
   }
   // The model still sees the user's own words plus the history. It reads the assembled

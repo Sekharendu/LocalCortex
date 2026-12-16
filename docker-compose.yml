@@ -102,12 +102,14 @@ services:
     build: { context: ., target: api }
     profiles: [app]
     environment:
-      # Login (Firebase). Unset = single-user, no login.
+      # Login (worker/README.md). Unset = single-user, no login.
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
       FIREBASE_API_KEY: ${FIREBASE_API_KEY:-}
+      # Answers through the LocalCortex Worker; then the two Cloudflare values below can stay empty.
+      CLOUDFLARE_PROXY_URL: ${CLOUDFLARE_PROXY_URL:-}
       CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
-      # Local reranker (default on); "off" disables it, "cloudflare" uses the hosted one.
+      # Local reranker (default on); "off" disables it.
       RERANK_BACKEND: ${RERANK_BACKEND:-local}
       RERANK_MODEL_DIR: /models/bge-reranker-v2-m3
       RAG_PROFILE: ${RAG_PROFILE:-new}

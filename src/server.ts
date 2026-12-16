@@ -25,6 +25,7 @@ import {
   countUnscopedPoints,
 } from "./retrieval/vectorStore.js";
 import { ANSWER_MODELS, DEFAULT_MODEL, isModelKey, type ModelKey } from "./generation/models.js";
+import { fetchProxyUsage } from "./generation/llm.js";
 import {
   createSpace,
   deleteSpace,
@@ -634,6 +635,30 @@ app.get("/models", (_req, res) => {
     default: DEFAULT_MODEL,
   });
 });
+
+// ----- usage -------------------------------------------------------------------------
+// The signed-in user's neuron budget, kept by the answer proxy (worker/src/usage.ts).
+// `{ enabled: false }` when answers don't go through the proxy (login off, or a direct Cloudflare setup).
+app.get(
+  "/usage",
+  route(async (_req, res) => {
+    const user = userOf(res);
+    if (!user) return void res.json({ enabled: false });
+    try {
+      const usage = await fetchProxyUsage(user.accessToken);
+      if (usage && usage.byModel && typeof usage.byModel === "object") {
+        // The Worker keys usage by Cloudflare model id; the UI shows the app's model names.
+        const labels = new Map(Object.values(ANSWER_MODELS).map((m) => [m.id as string, m.label]));
+        usage.byModel = Object.fromEntries(
+          Object.entries(usage.byModel as Record<string, unknown>).map(([id, n]) => [labels.get(id) ?? id, n]),
+        );
+      }
+      res.set("cache-control", "no-store").json(usage ?? { enabled: false });
+    } catch (e) {
+      res.status(502).json({ error: e instanceof Error ? e.message : "usage unavailable" });
+    }
+  }),
+);
 
 // ----- spaces ------------------------------------------------------------------------
 // A Space holds files and chats; a chat only searches its own Space's files.

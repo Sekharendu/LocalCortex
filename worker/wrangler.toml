@@ -1,0 +1,22 @@
+# LocalCortex answer proxy. Setup: worker/README.md.
+name = "localcortex-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Not secrets. The API token is set with: npx wrangler secret put CLOUDFLARE_API_TOKEN
+CLOUDFLARE_ACCOUNT_ID = "5f3046451567bae51022fd8f9c6850af"
+FIREBASE_PROJECT_ID = "localcortex-6e406"
+# Neurons per user in any 24 hours: the free 10,000 a day shared by 25 users.
+USER_NEURON_LIMIT = "400"
+MAX_OUTPUT_TOKENS = "1024"
+
+# Per-user neuron ledger (worker/src/usage.ts): one SQLite-backed Durable Object per user.
+# Without this binding there is no limit.
+[[durable_objects.bindings]]
+name = "USAGE"
+class_name = "UserUsage"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserUsage"]

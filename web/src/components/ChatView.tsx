@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useChat } from "../state/chat";
 import { useDocuments } from "../state/documents";
+import { limitReason, useUsage } from "../state/usage";
 import { Composer } from "./Composer";
 import { ArrowDownIcon } from "./Icons";
 import { ErrorLine, LiveAnswer, MessageView } from "./Message";
+import { UsageMeter } from "./UsageMeter";
 
 const BUSY_ELSEWHERE = "Answering in another chat…";
 // Within this many pixels of the bottom counts as "reading the latest".
@@ -12,6 +14,7 @@ const STICK_THRESHOLD = 80;
 export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(content: string, model: string): void }) {
   const { stream, models, model, setModel } = useChat();
   const docs = useDocuments();
+  const { usage } = useUsage();
   const spaceUploads = docs.uploads.filter((u) => u.spaceId === docs.spaceId && (u.status === "queued" || u.status === "indexing"));
   const noDocuments = docs.loaded && docs.documents.length === 0 && spaceUploads.length === 0;
   return (
@@ -21,7 +24,7 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
         <h1>Explore your <span>documents</span></h1>
         <Composer
           onSend={(content) => onSend(content, model)}
-          disabledReason={stream ? BUSY_ELSEWHERE : null}
+          disabledReason={stream ? BUSY_ELSEWHERE : limitReason(usage)}
           focusKey={`new-${spaceName}`}
           models={models}
           model={model}
@@ -30,9 +33,10 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
         {noDocuments ? (
           <p className="empty-sub">This Space has no files yet, so answers have nothing to draw on. Add some with + to get started.</p>
         ) : (
-          <p className="empty-sub">
-            Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.
-          </p>
+          <div className="composer-foot">
+            <p className="empty-sub">Answers use your documents. Questions, selected passages and relevant chat history are sent to Cloudflare.</p>
+            <UsageMeter />
+          </div>
         )}
       </div>
     </div>
@@ -41,6 +45,7 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
 
 export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
   const { conversations, loadState, loadError, stream, failures, send, retry, actOnStream, open, models, model: lastPicked, setModel } = useChat();
+  const { usage } = useUsage();
   const conversation = conversations[id];
   const live = stream?.conversationId === id ? stream : null;
 
@@ -153,13 +158,16 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
           onSend={(content) => void send(id, content, model)}
           onStreamAction={actOnStream}
           streamPhase={live?.phase}
-          disabledReason={stream && !live ? BUSY_ELSEWHERE : null}
+          disabledReason={stream && !live ? BUSY_ELSEWHERE : live ? null : limitReason(usage)}
           focusKey={id}
           models={models}
           model={model}
           onModelChange={pickModel}
         />
-        <p className="disclaimer">Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong.</p>
+        <div className="composer-foot">
+          <p className="disclaimer">Cloudflare receives questions, selected passages and relevant chat history. Answers can still be wrong.</p>
+          <UsageMeter />
+        </div>
       </div>
     </>
   );

@@ -1,0 +1,251 @@
+import { describe, test, expect, beforeAll, vi } from "vitest";
+import { ALLOWED_MODELS, UserUsage, createHandler, type Env, type WaitUntil } from "../worker/src/index.js";
+import type { DurableObjectNamespaceLike } from "../worker/src/usage.js";
+import { ANSWER_MODELS } from "../src/generation/models.js";
+import { testSigner, TEST_PROJECT_ID } from "./helpers/tokens.js";
+import { memorySql } from "./helpers/memorySql.js";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- parsed response bodies, checked by expect
+type Json = Record<string, any>;
+
+const ACCOUNT = "0123456789abcdef0123456789abcdef";
+const MODEL = "@cf/google/gemma-4-26b-a4b-it";
+const SSE_WITH_USAGE =
+  'data: {"response":"Hello"}\n\ndata: {"response":"","usage":{"prompt_tokens":2000,"completion_tokens":500,"total_tokens":2500}}\n\ndata: [DONE]\n\n';
+
+/** A USAGE binding that runs the real Durable Object class, one per user, over in-memory SQLite. */
+function fakeUsageNamespace(): { USAGE: DurableObjectNamespaceLike } {
+  const objects = new Map<string, UserUsage>();
+  return {
+    USAGE: {
+      idFromName: (name) => name,
+      get: (id) => {
+        const key = String(id);
+        if (!objects.has(key)) objects.set(key, new UserUsage({ storage: { sql: memorySql() } }));
+        const obj = objects.get(key)!;
+        return { fetch: (input, init) => obj.fetch(new Request(input, init)) };
+      },
+    },
+  };
+}
+
+/** A stand-in for the Workers execution context that lets a test wait for background work. */
+function waiter(): WaitUntil & { done(): Promise<void> } {
+  const pending: Promise<unknown>[] = [];
+  return { waitUntil: (p) => { pending.push(p); }, done: async () => { await Promise.all(pending); } };
+}
+
+function env(extra: Partial<Env> = {}): Env {
+  return {
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+    CLOUDFLARE_API_TOKEN: "upstream-secret",
+    FIREBASE_PROJECT_ID: TEST_PROJECT_ID,
+    ...extra,
+  };
+}
+
+let signer: Awaited<ReturnType<typeof testSigner>>;
+beforeAll(async () => { signer = await testSigner(); });
+
+function setup(
+  reply: () => Response = () => new Response('data: {"response":"hi"}\n\n', { headers: { "content-type": "text/event-stream" } }),
+  clock = { t: Date.parse("2026-11-25T10:00:00Z") },
+) {
+  const upstream = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => reply());
+  const handle = createHandler({ jwks: signer.jwks, fetchUpstream: upstream as unknown as typeof fetch, now: () => new Date(clock.t) });
+  return { handle, upstream };
+}
+
+function usageReq(handle: ReturnType<typeof createHandler>, e: Env, token?: string) {
+  return handle(new Request("https://proxy.example/usage", { headers: token ? { authorization: `Bearer ${token}` } : {} }), e);
+}
+
+async function call(
+  handle: ReturnType<typeof createHandler>,
+  e: Env,
+  opts: { token?: string; body?: unknown; model?: string; method?: string } = {},
+  ctx?: WaitUntil,
+) {
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  return handle(
+    new Request(`https://proxy.example/ai/run/${opts.model ?? MODEL}`, {
+      method: opts.method ?? "POST",
+      headers,
+      body: opts.method === "GET" ? undefined : JSON.stringify(opts.body ?? { messages: [{ role: "user", content: "hi" }], max_tokens: 512 }),
+    }),
+    e,
+    ctx,
+  );
+}
+
+describe("answer proxy Worker", () => {
+  test("its model allowlist matches the app's answer models", () => {
+    expect([...ALLOWED_MODELS].sort()).toEqual(Object.values(ANSWER_MODELS).map((m) => m.id).sort());
+  });
+
+  test("health is public", async () => {
+    const { handle } = setup();
+    const res = await handle(new Request("https://proxy.example/health"), env());
+    expect(res.status).toBe(200);
+  });
+
+  test("forwards a signed-in request with the secret token and streams the reply back", async () => {
+    const { handle, upstream } = setup();
+    const res = await call(handle, env(), { token: await signer.sign() });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("text/event-stream");
+    expect(await res.text()).toContain('"response":"hi"');
+    const [url, init] = upstream.mock.calls[0];
+    expect(url).toBe(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/run/${MODEL}`);
+    expect((init?.headers as Record<string, string>).authorization).toBe("Bearer upstream-secret");
+    expect(JSON.parse(String(init?.body))).toEqual({ messages: [{ role: "user", content: "hi" }], max_tokens: 512 });
+  });
+
+  test("401 without a token or with a bad one, and nothing is forwarded", async () => {
+    const { handle, upstream } = setup();
+    expect((await call(handle, env())).status).toBe(401);
+    expect((await call(handle, env(), { token: await signer.sign({}, { foreignKey: true }) })).status).toBe(401);
+    expect((await call(handle, env(), { token: await signer.sign({ aud: "other-project" }) })).status).toBe(401);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  test("only the app's answer models are allowed", async () => {
+    const { handle, upstream } = setup();
+    const res = await call(handle, env(), { token: await signer.sign(), model: "@cf/meta/llama-3.1-70b-instruct" });
+    expect(res.status).toBe(400);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  test("caps max_tokens", async () => {
+    const { handle, upstream } = setup();
+    await call(handle, env({ MAX_OUTPUT_TOKENS: "600" }), { token: await signer.sign(), body: { messages: [{ role: "user", content: "x" }], max_tokens: 100000 } });
+    expect(JSON.parse(String(upstream.mock.calls[0][1]?.body)).max_tokens).toBe(600);
+  });
+
+  test("rejects bodies that aren't a messages request", async () => {
+    const { handle } = setup();
+    const token = await signer.sign();
+    expect((await call(handle, env(), { token, body: { prompt: "x" } })).status).toBe(400);
+    expect((await call(handle, env(), { token, body: [1, 2] })).status).toBe(400);
+    expect((await call(handle, env(), { token, body: { messages: [{ role: "user", content: "x".repeat(300_000) }] } })).status).toBe(413);
+  });
+
+  describe("neuron budget over a rolling 24 hours", () => {
+    // 2000 prompt + 500 output tokens on gemma = 18.182 + 13.6365 = 31.8185 neurons per call.
+    const reply = () => new Response(SSE_WITH_USAGE, { headers: { "content-type": "text/event-stream" } });
+
+    test("settles each call to its reported cost and reports it on /usage", async () => {
+      const clock = { t: Date.parse("2026-11-25T10:00:00Z") };
+      const { handle } = setup(reply, clock);
+      const { USAGE } = fakeUsageNamespace();
+      const e = env({ USAGE, USER_NEURON_LIMIT: "100" });
+      const token = await signer.sign();
+      const ctx = waiter();
+      const res = await call(handle, e, { token }, ctx);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("Hello");
+      await ctx.done();
+
+      const u = (await (await usageReq(handle, e, token)).json()) as Json;
+      expect(u).toMatchObject({ enabled: true, limit: 100, used: 31.8, remaining: 68.2, windowHours: 24, calls: 1 });
+      expect(u.byModel).toEqual({ [MODEL]: 31.8 });
+      expect(u.nextFreeAt).toBe("2026-11-26T10:00:00.000Z");
+    });
+
+    test("refuses with 429 once the budget is used, and frees up 24 hours later", async () => {
+      const clock = { t: Date.parse("2026-11-25T10:00:00Z") };
+      const { handle, upstream } = setup(reply, clock);
+      const { USAGE } = fakeUsageNamespace();
+      const e = env({ USAGE, USER_NEURON_LIMIT: "60" });
+      const token = await signer.sign({ sub: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" });
+      for (let i = 0; i < 2; i++) {
+        const ctx = waiter();
+        expect((await call(handle, e, { token }, ctx)).status).toBe(200);
+        await ctx.done();
+        clock.t += 60 * 60 * 1000;
+      }
+      const refused = await call(handle, e, { token });
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("retry-after")).toBe(String(22 * 60 * 60)); // first call leaves at 10:00 tomorrow
+      const body = (await refused.json()) as Json;
+      expect(body.error).toBe("usage limit reached");
+      expect(body.usage).toMatchObject({ used: 63.6, remaining: 0 });
+      expect(upstream).toHaveBeenCalledTimes(2);
+
+      // Someone else has their own budget.
+      expect((await call(handle, e, { token: await signer.sign() })).status).toBe(200);
+
+      clock.t = Date.parse("2026-11-26T10:00:00Z");
+      expect((await call(handle, e, { token })).status).toBe(200);
+    });
+
+    test("a call Workers AI refuses costs nothing", async () => {
+      const { handle } = setup(() => new Response("busy", { status: 429 }));
+      const { USAGE } = fakeUsageNamespace();
+      const e = env({ USAGE });
+      const token = await signer.sign();
+      expect((await call(handle, e, { token })).status).toBe(429);
+      expect(await (await usageReq(handle, e, token)).json()).toMatchObject({ used: 0, calls: 0 });
+    });
+
+    test("names the account's used-up daily allocation (4006) without echoing Cloudflare's body", async () => {
+      const cfBody = JSON.stringify({
+        success: false,
+        errors: [{ code: 4006, message: "you have used up your daily free allocation of 10,000 neurons, account abc123" }],
+      });
+      const { handle } = setup(() => new Response(cfBody, { status: 429 }));
+      const { USAGE } = fakeUsageNamespace();
+      const e = env({ USAGE });
+      const token = await signer.sign();
+      const res = await call(handle, e, { token });
+      expect(res.status).toBe(429);
+      const text = await res.text();
+      expect(JSON.parse(text)).toEqual({ error: "cloudflare daily allocation used up" });
+      expect(text).not.toContain("abc123");
+      expect(await (await usageReq(handle, e, token)).json()).toMatchObject({ used: 0, calls: 0 });
+    });
+
+    test("a reply without a usage frame keeps its estimate", async () => {
+      const { handle } = setup();
+      const { USAGE } = fakeUsageNamespace();
+      const e = env({ USAGE });
+      const token = await signer.sign();
+      const ctx = waiter();
+      await (await call(handle, e, { token }, ctx)).text();
+      await ctx.done();
+      const u = (await (await usageReq(handle, e, token)).json()) as Json;
+      expect(u.used).toBeGreaterThan(13); // 512 output tokens at gemma's rate alone is ~14
+    });
+
+    test("/usage needs a token, and says when the limit is off", async () => {
+      const { handle } = setup();
+      expect((await usageReq(handle, env({ USAGE: fakeUsageNamespace().USAGE }))).status).toBe(401);
+      expect(await (await usageReq(handle, env(), await signer.sign())).json()).toEqual({ enabled: false });
+    });
+
+    test("fails closed when the ledger can't be reached", async () => {
+      const { handle, upstream } = setup();
+      const broken = { idFromName: () => "x", get: () => ({ fetch: async () => new Response("down", { status: 500 }) }) };
+      const res = await call(handle, env({ USAGE: broken }), { token: await signer.sign() });
+      expect(res.status).toBe(503);
+      expect(upstream).not.toHaveBeenCalled();
+    });
+  });
+
+  test("upstream errors are reported without their body", async () => {
+    const { handle } = setup(() => new Response("account details here", { status: 403 }));
+    const res = await call(handle, env(), { token: await signer.sign() });
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(text).toContain("HTTP 403");
+    expect(text).not.toContain("account details");
+  });
+
+  test("unconfigured Worker refuses instead of calling out", async () => {
+    const { handle, upstream } = setup();
+    const res = await call(handle, env({ CLOUDFLARE_API_TOKEN: "" }), { token: await signer.sign() });
+    expect(res.status).toBe(500);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});

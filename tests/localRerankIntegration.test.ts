@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-const mock = vi.hoisted(() => ({ retrieve: vi.fn(), scope: vi.fn(), local: vi.fn(), hosted: vi.fn() }));
+const mock = vi.hoisted(() => ({ retrieve: vi.fn(), scope: vi.fn(), local: vi.fn() }));
 vi.mock("../src/retrieval/retriever.js", () => ({ retrieve: mock.retrieve }));
 vi.mock("../src/retrieval/documentScope.js", () => ({ resolveDocumentScope: mock.scope, scopeQuestion: (q: string) => q }));
 vi.mock("../src/retrieval/localReranker.js", () => ({ rerankLocal: mock.local }));
-vi.mock("../src/retrieval/reranker.js", () => ({ rerank: mock.hosted }));
 import { retrieveForQuestion } from "../src/rag.js";
 import { rerankConfig, contextConfig } from "../src/config.js";
 
@@ -17,11 +16,10 @@ beforeEach(() => {
 });
 afterEach(() => { Object.assign(rerankConfig, { backend: saved.backend, enabled: saved.enabled }); contextConfig.expand = saved.expand; });
 
-test("local: search top 20, blend to top 10, hosted reranker untouched", async () => {
+test("local: search top 20, blend to top 10", async () => {
   await retrieveForQuestion("PTO?");
   expect(mock.retrieve.mock.calls[0][1].topK).toBe(20);
   expect(mock.local).toHaveBeenCalledWith("PTO paid vacation time off?", chunks, 10, undefined);
-  expect(mock.hosted).not.toHaveBeenCalled();
 });
 test("local: an explicit topK is kept as the final k", async () => {
   await retrieveForQuestion("PTO?", { topK: 4 });

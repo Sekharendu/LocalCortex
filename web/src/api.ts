@@ -184,6 +184,28 @@ export async function listModels(): Promise<{ models: AnswerModel[]; default: st
   return request<{ models: AnswerModel[]; default: string }>("/models");
 }
 
+/** The signed-in user's neuron budget over a rolling 24 hours (kept by the answer proxy). */
+export type Usage =
+  | { enabled: false }
+  | {
+      enabled: true;
+      limit: number;
+      used: number;
+      remaining: number;
+      windowHours: number;
+      /** When the oldest call in the window drops out (ISO), or null with nothing used. */
+      nextFreeAt: string | null;
+      /** When everything used so far has dropped out (ISO), or null. */
+      clearAt: string | null;
+      calls: number;
+      /** Neurons per answer model name. */
+      byModel: Record<string, number>;
+    };
+
+export async function getUsage(): Promise<Usage> {
+  return request<Usage>("/usage");
+}
+
 export async function listSpaces(): Promise<Space[]> {
   return (await request<{ spaces: Space[] }>("/spaces")).spaces;
 }

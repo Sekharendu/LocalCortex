@@ -23,6 +23,8 @@
   --accent: var(--accent-gold);
   --accent-fg: #090b0e;
   --accent-soft: rgba(251, 230, 180, 0.22);
+  /* The usage ring: a stronger lavender, solid (decision 2026-12-16). */
+  --usage-ring: #b4b8ff;
   --danger: #f28b82;
   --danger-bg: rgba(242, 139, 130, 0.08);
   --danger-strong: #c9463d;
@@ -2232,6 +2234,211 @@ button:disabled {
 .auth-social-btn:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* ----- usage meter (under the message box) --------------------------------------- */
+
+/* The notice on the left, the meter on the right, under both composers. */
+.composer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.composer-foot .disclaimer,
+.composer-foot .empty-sub {
+  margin: 0;
+  min-width: 0;
+  text-align: left;
+}
+
+.composer-foot .empty-sub {
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .composer-foot {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}
+
+.usage {
+  position: relative;
+  flex: none;
+}
+
+.usage-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 999px;
+  background: rgba(239, 241, 245, 0.06);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage-pill:hover,
+.usage-pill[aria-expanded="true"] {
+  background: rgba(239, 241, 245, 0.1);
+}
+
+.usage-pill.usage-low {
+  color: var(--warn);
+}
+
+.usage-pill.usage-full {
+  color: var(--danger);
+  background: var(--danger-bg);
+}
+
+.orbit {
+  flex: none;
+  display: block;
+}
+
+.orbit-track {
+  stroke: rgba(239, 241, 245, 0.14);
+}
+
+.orbit-arc {
+  stroke: var(--usage-ring);
+  transition: stroke-dasharray 300ms var(--ease);
+}
+
+.usage-full .orbit-track {
+  stroke: rgba(242, 139, 130, 0.35);
+}
+
+.orbit-star {
+  fill: #f6f0e2;
+}
+
+.usage-pop {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  width: 320px;
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  animation: fade-in 120ms var(--ease);
+  font-size: 13px;
+  text-align: left;
+}
+
+.usage-head,
+.usage-row,
+.usage-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.usage-title {
+  font-weight: 600;
+}
+
+.usage-sub,
+.usage-row,
+.usage-foot {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 14px 0;
+}
+
+.usage-hero > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.usage-big {
+  font-size: 32px;
+  line-height: 36px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-big-full,
+.usage-danger {
+  color: var(--danger);
+}
+
+.usage-warn {
+  color: var(--warn);
+}
+
+.usage-big-label {
+  color: var(--text-muted);
+}
+
+.usage-models {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.usage-models-title {
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.usage-models ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.usage-models li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-models li span:first-child {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-foot {
+  align-items: center;
+  margin-top: 14px;
+  color: var(--text-faint);
+}
+
+.usage-refresh {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.usage-refresh:hover:not(:disabled) {
+  background: rgba(239, 241, 245, 0.06);
 }
 
 /* ----- sidebar resize handle ------------------------------------------------------ */

@@ -13,12 +13,12 @@ const legacyDefaults = answerConfig.profile === "legacy";
  * Reranking (docs/decisions.md, Nov 17): the search top 20 are scored by a cross-encoder
  * and blended 50/50 with the search order; the top 10 go to context assembly.
  * RERANK_BACKEND: "local" (default, int8 bge-reranker-v2-m3 in-process; falls back to search
- * order if the model is missing), "cloudflare" (hosted bge-reranker-base, kept but off), "off".
+ * order if the model is missing) or "off". The hosted Cloudflare reranker was removed (2026-11-25).
  * RERANK_ENABLED=0 is the same as "off".
  */
-const rerankBackend = process.env.RERANK_ENABLED === "0" ? "off" : (process.env.RERANK_BACKEND ?? "local");
+const rerankBackend = process.env.RERANK_ENABLED === "0" || process.env.RERANK_BACKEND === "off" ? "off" : "local";
 export const rerankConfig = {
-  backend: rerankBackend as "local" | "cloudflare" | "off",
+  backend: rerankBackend as "local" | "off",
   enabled: rerankBackend !== "off",
   candidateLimit: Number(process.env.RERANK_CANDIDATES ?? 20),
   finalTopK: Number(process.env.RERANK_TOP_K ?? 10),
