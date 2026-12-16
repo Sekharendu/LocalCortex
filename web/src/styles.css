@@ -728,6 +728,15 @@ button:disabled {
   margin-left: -6px;
 }
 
+/* Model and answer time: reference detail, kept quiet next to the copy button and sources. */
+.answer-info {
+  color: var(--text-faint);
+  font-size: var(--text-ui);
+  font-style: italic;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 .citations {
   display: flex;
   flex-wrap: wrap;

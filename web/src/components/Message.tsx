@@ -51,7 +51,7 @@ function ResponseInfo({message, prevMessage}:{message:Message, prevMessage:Messa
     <>
       {message.role ==="assistant" ? (
         <>
-        <i><span>{modelName ?? message.model}</span> <span> · </span> <span>{time}</span></i>
+        <span className="answer-info">{modelName ?? message.model} · {time}</span>
         </>
       ): null
       }
