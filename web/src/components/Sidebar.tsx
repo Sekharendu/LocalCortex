@@ -19,7 +19,6 @@ import {
   TrashIcon,
 } from "./Icons";
 import { AccountRow } from "./AccountRow";
-import { UsageMeter } from "./UsageMeter";
 import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
@@ -403,7 +402,6 @@ export function Sidebar({ activeSpaceId, activeChatId, open, onClose, onNavigate
         <div className="sidebar-foot">
           <FilesButton />
           <HealthStatus />
-          <UsageMeter />
           <AccountRow />
         </div>
       </aside>

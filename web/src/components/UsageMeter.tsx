@@ -1,15 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getUsage, type Usage } from "../api";
-import { ANSWER_FINISHED_EVENT } from "../state/chat";
-
-type Enabled = Extract<Usage, { enabled: true }>;
-
-/** "9:41 PM" today, "Thu 9:41 PM" otherwise. */
-function clock(iso: string): string {
-  const d = new Date(iso);
-  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { weekday: "short" })} ${time}`;
-}
+import { useEffect, useRef, useState } from "react";
+import { clock, useUsage } from "../state/usage";
 
 /** "in 3 hr 12 min" / "in 8 min" / "in under a minute". */
 function fromNow(iso: string): string {
@@ -21,52 +11,55 @@ function fromNow(iso: string): string {
   return m ? `in ${h} hr ${m} min` : `in ${h} hr`;
 }
 
+/** "47 min" / "3 hr" for the compact pill. */
+function shortFromNow(iso: string): string {
+  const mins = Math.max(1, Math.round((Date.parse(iso) - Date.now()) / 60_000));
+  return mins < 60 ? `${mins} min` : `${Math.round(mins / 60)} hr`;
+}
+
 const fmt = (n: number) => (n >= 100 ? Math.round(n).toLocaleString() : n.toLocaleString(undefined, { maximumFractionDigits: 1 }));
 
+/** A ring that shows the share left, starting at 12 o'clock. */
+function Orbit({ size, stroke, left, star = false }: { size: number; stroke: number; left: number; star?: boolean }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const mid = size / 2;
+  const s = size / 7; // star arm
+  return (
+    <svg className="orbit" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+      <circle className="orbit-track" cx={mid} cy={mid} r={r} fill="none" strokeWidth={stroke} />
+      {left > 0 && (
+        <circle
+          className="orbit-arc"
+          cx={mid}
+          cy={mid}
+          r={r}
+          fill="none"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={`${left * c} ${c}`}
+          transform={`rotate(-90 ${mid} ${mid})`}
+        />
+      )}
+      {star && (
+        <path
+          className="orbit-star"
+          d={`M${mid} ${mid - s} L${mid + s * 0.22} ${mid - s * 0.22} L${mid + s} ${mid} L${mid + s * 0.22} ${mid + s * 0.22} L${mid} ${mid + s} L${mid - s * 0.22} ${mid + s * 0.22} L${mid - s} ${mid} L${mid - s * 0.22} ${mid - s * 0.22} Z`}
+        />
+      )}
+    </svg>
+  );
+}
+
 /**
- * The account's answer budget, like a plan-usage popover: a compact bar in the sidebar footer that
- * opens a panel with neurons used and left over the rolling 24 hours, and when the oldest use frees up.
+ * The account's answer budget on the line under the message box: a small ring (the share left) and
+ * a word, opening a popover with the neurons, when the oldest use frees up, and the split by model.
  * Hidden when answers don't go through the LocalCortex proxy (no budget to show).
  */
 export function UsageMeter() {
-  const [usage, setUsage] = useState<Enabled | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { usage, error, loading, updatedAt, refresh } = useUsage();
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const u = await getUsage();
-      setUsage(u.enabled ? u : null);
-      setError(null);
-      setUpdatedAt(Date.now());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load usage");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // On load, after every answer (the Worker settles the cost as the stream ends), and every 5 minutes,
-  // so "frees up" catches up with the clock.
-  useEffect(() => {
-    void refresh();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onAnswer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 1500);
-    };
-    window.addEventListener(ANSWER_FINISHED_EVENT, onAnswer);
-    const poll = setInterval(() => void refresh(), 5 * 60_000);
-    return () => {
-      window.removeEventListener(ANSWER_FINISHED_EVENT, onAnswer);
-      clearTimeout(timer);
-      clearInterval(poll);
-    };
-  }, [refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -86,72 +79,84 @@ export function UsageMeter() {
   }, [open, refresh]);
 
   if (!usage) return null;
-  const pct = Math.min(100, Math.round((usage.used / usage.limit) * 100));
+  const left = usage.limit > 0 ? Math.max(0, Math.min(1, usage.remaining / usage.limit)) : 0;
+  const leftPct = Math.round(left * 100);
   const full = usage.remaining <= 0;
-  const level = full ? "full" : pct >= 80 ? "high" : "ok";
+  const level = full ? "full" : leftPct <= 20 ? "low" : "ok";
   const models = Object.entries(usage.byModel).sort((a, b) => b[1] - a[1]);
+
+  const pill = full
+    ? usage.nextFreeAt
+      ? `Limit reached · back at ${clock(usage.nextFreeAt)}`
+      : "Limit reached"
+    : level === "low" && usage.nextFreeAt
+      ? `${leftPct}% left · more in ${shortFromNow(usage.nextFreeAt)}`
+      : `${leftPct}% left`;
 
   return (
     <div className="usage" ref={rootRef}>
       <button
         type="button"
-        className="usage-btn"
+        className={`usage-pill usage-${level}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         title="Usage over the last 24 hours"
       >
-        <span className="usage-btn-label">Usage</span>
-        <span className={`usage-bar usage-bar-sm usage-${level}`} aria-hidden="true">
-          <span style={{ width: `${pct}%` }} />
-        </span>
-        <span className="usage-btn-pct">{pct}%</span>
+        <Orbit size={14} stroke={2} left={left} />
+        <span>{pill}</span>
       </button>
 
       {open && (
-        <div className="usage-pop" role="dialog" aria-label="Usage limit">
+        <div className="usage-pop" role="dialog" aria-label="Usage">
           <div className="usage-head">
-            <span className="usage-title">Usage limit</span>
+            <span className="usage-title">Usage</span>
             <span className="usage-sub">Rolling {usage.windowHours} hours</span>
           </div>
 
-          <div className="usage-line">
-            <span className={`usage-bar usage-${level}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-              <span style={{ width: `${pct}%` }} />
-            </span>
-            <span className="usage-pct">{pct}% used</span>
+          <div className="usage-hero" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={leftPct} aria-label="Share of the limit left">
+            <Orbit size={96} stroke={4} left={left} star />
+            <div>
+              <span className={`usage-big${full ? " usage-big-full" : ""}`}>{leftPct}%</span>
+              <span className="usage-big-label">left</span>
+            </div>
           </div>
 
-          <p className="usage-numbers">
-            <strong>{fmt(usage.used)}</strong> of {fmt(usage.limit)} neurons used · <strong>{fmt(usage.remaining)}</strong> left
-          </p>
-
-          <p className={`usage-reset${full ? " usage-reset-full" : ""}`}>
-            {full
-              ? usage.nextFreeAt
-                ? `Limit reached. Answers resume ${fromNow(usage.nextFreeAt)} (${clock(usage.nextFreeAt)}).`
-                : "Limit reached."
-              : usage.nextFreeAt
-                ? `Oldest use frees up ${fromNow(usage.nextFreeAt)} (${clock(usage.nextFreeAt)})`
-                : "Nothing used in the last 24 hours"}
-          </p>
+          <div className="usage-row">
+            <span>
+              {fmt(usage.used)} / {fmt(usage.limit)} neurons
+            </span>
+            <span className={full ? "usage-danger" : level === "low" ? "usage-warn" : undefined}>
+              {full
+                ? usage.nextFreeAt
+                  ? `Resumes at ${clock(usage.nextFreeAt)}`
+                  : "Limit reached"
+                : usage.nextFreeAt
+                  ? `Frees up ${fromNow(usage.nextFreeAt)}`
+                  : "Nothing used in 24 hours"}
+            </span>
+          </div>
 
           {models.length > 0 && (
-            <ul className="usage-models">
-              {models.map(([name, n]) => (
-                <li key={name}>
-                  <span>{name}</span>
-                  <span>{fmt(n)}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="usage-models">
+              <span className="usage-models-title">By answer model</span>
+              <ul>
+                {models.map(([name, n]) => (
+                  <li key={name}>
+                    {/* "@cf/google/gemma-4-26b-a4b-it" → "gemma-4-26b-a4b-it"; the full id stays in the tooltip. */}
+                    <span title={name}>{name.split("/").pop()}</span>
+                    <span>{fmt(n)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
 
           <div className="usage-foot">
             <span>
-              {error ? <span className="usage-error">{error}</span> : updatedAt ? `${usage.calls} model calls · updated ${clock(new Date(updatedAt).toISOString())}` : null}
+              {error ? <span className="usage-danger">{error}</span> : updatedAt ? `${usage.calls} model calls · updated ${clock(new Date(updatedAt).toISOString())}` : null}
             </span>
-            <button type="button" className="link-btn" disabled={loading} onClick={() => void refresh()}>
+            <button type="button" className="usage-refresh" disabled={loading} onClick={() => void refresh()}>
               {loading ? "Refreshing…" : "Refresh"}
             </button>
           </div>

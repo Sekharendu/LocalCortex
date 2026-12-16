@@ -3,6 +3,7 @@ import { useAuth, type SocialProvider } from "../state/auth";
 import { App } from "../App";
 import { ChatProvider } from "../state/chat";
 import { DocumentsProvider } from "../state/documents";
+import { UsageProvider } from "../state/usage";
 
 const MIN_PASSWORD = 6;
 
@@ -26,7 +27,9 @@ export function AuthGate() {
   return (
     <ChatProvider key={auth.userId ?? "local"}>
       <DocumentsProvider>
-        <App />
+        <UsageProvider>
+          <App />
+        </UsageProvider>
       </DocumentsProvider>
     </ChatProvider>
   );

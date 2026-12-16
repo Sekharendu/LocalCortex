@@ -222,3 +222,17 @@ Direction:
 
 Alternatives: pass Cloudflare's error text through (rejected: it names the account); retry automatically (rejected: the allowance takes hours to free up). Still open: keeping the evaluation run's spend from using the users' share (pause it, cap it over a rolling 24 hours, or a separate account), and an account-wide budget guard in the Worker.
 
+
+## 2026-12-16 — Usage meter moves under the message box, as an orbit
+
+Status: approved by the user on 2026-12-16 from the canvas mock "LocalCortex usage bar" (board "Usage orbit, under the message box"). Branch `v2/accounts`, implemented, not committed.
+
+Direction:
+- The usage meter leaves the sidebar footer (too many rows there) and sits on the line under both message boxes, right of the Cloudflare notice, like the context meter under Claude Code's input.
+- It is a small ring (the share of the limit left, shrinking as you ask) and a word: "38% left"; from 80% used "12% left · more in 47 min" in the warning colour; at the limit an empty ring and "Limit reached · back at 2:25 PM" in red. Clicking opens a popover upward with a 96 px ring around the shooting star, the percentage, neurons used of the limit, when the oldest use frees up, neurons per answer model, call count and Refresh.
+- The ring is one solid, stronger lavender (`--usage-ring: #b4b8ff`), no gold → lavender blend.
+- At the limit the composers stop sending and say when answers resume; an unknown or failed usage load never blocks sending.
+- Usage state is shared (`web/src/state/usage.tsx`) by the meter and the composers; refreshed on load, after each answer and every 5 minutes as before. Hidden when `/usage` reports `enabled: false`.
+- It shows a percentage, not "answers left": answers cost different amounts and the app has no per-answer cost to divide by.
+
+Alternatives: keep the segmented bar in the sidebar footer (rejected: a crowded footer); "stars left" sky of 40 stars and a shooting-star tail bar (drawn, not chosen); a ring around the sidebar logo (rejected: turns the brand mark into a gauge).
