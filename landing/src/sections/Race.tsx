@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { RollText, SectionHead } from "../components/Text";
 import { CHECKPOINTS, GARAGE, PIT, WAYPOINTS, type Checkpoint } from "../data/race";
 import { inspected } from "../data/facts";
-import { gsap, ScrollTrigger, useGSAP } from "../lib/gsap";
+import { gsap, useGSAP } from "../lib/gsap";
 import { reducedMotion } from "../lib/glyphs";
 
 type Pt = { x: number; y: number };
@@ -188,33 +188,28 @@ export function Race() {
           if (p === 0) render1();
         };
 
-        // One timeline that plays on its own once the track comes into view: a beat at the start,
-        // the lap, then the second car. It pauses while the track is off screen and never replays.
-        const tl = gsap.timeline({ paused: true, defaults: { ease: "none" } });
+        // One timeline scrubbed by scroll while the track is pinned: a beat at the start, the lap,
+        // then the second car. Checkpoints and the PIT box appear as the cars reach them, and hide
+        // again when you scroll back past them.
+        const tl = gsap.timeline({
+          defaults: { ease: "none" },
+          scrollTrigger: {
+            trigger: pinRef.current,
+            start: "center center",
+            end: "+=360%",
+            pin: true,
+            scrub: 0.6,
+            anticipatePin: 1,
+          },
+        });
         tl.to({}, { duration: 0.6 })
           .to(s1, { p: 1, duration: 11, onUpdate: render1 })
           .to({}, { duration: 0.8 })
           .to(s2, { p: 1, duration: 3.6, onUpdate: render2 })
           .to({}, { duration: 0.6 });
 
-        const go = () => {
-          if (!running) {
-            running = true;
-            setStarted(true);
-            render1();
-          }
-          tl.play();
-        };
-        ScrollTrigger.create({
-          trigger: pinRef.current,
-          start: "top 65%",
-          end: "bottom 20%",
-          onEnter: go,
-          onEnterBack: go,
-          onLeave: () => tl.pause(),
-          onLeaveBack: () => tl.pause(),
-        });
-
+        running = true;
+        setStarted(true);
         render1();
         gsap.set(car2Ref.current, { autoAlpha: 0 });
         gsap.set([pitAsphaltRef.current, pitLitRef.current], { drawSVG: "0% 0%" });

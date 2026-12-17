@@ -321,6 +321,8 @@ code {
   position: absolute;
   inset: 0;
   z-index: 2;
+  /* Nothing in the hero may show below the sheet once it lifts away. */
+  overflow: hidden;
   will-change: transform;
 }
 .pour {
@@ -354,7 +356,8 @@ code {
   padding: 24px 0;
 }
 .hero-title {
-  font-size: clamp(40px, 5.5vw, 86px);
+  /* Bounded by height too, so the copy (and its eval card) fits short windows. */
+  font-size: clamp(40px, min(5.5vw, 9.5vh), 86px);
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.035em;
@@ -405,6 +408,11 @@ code {
   border-radius: 14px;
   background: var(--paper-2);
   transition: border-color 0.25s;
+}
+@media (max-height: 720px) {
+  .research {
+    display: none;
+  }
 }
 .research:hover {
   border-color: var(--gold-ink);
@@ -745,8 +753,8 @@ code {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  position: sticky;
-  top: 96px;
+  /* Sits beside the file list (not sticky), so it never slides under the nav while the list is on screen. */
+  align-self: end;
 }
 .tile-head {
   display: flex;
