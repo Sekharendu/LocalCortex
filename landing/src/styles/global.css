@@ -110,11 +110,12 @@ code {
   color: var(--muted);
 }
 .display {
+  font-family: var(--display);
   font-size: var(--text-display);
   font-weight: 500;
-  line-height: 1.04;
-  letter-spacing: -0.025em;
-  max-width: 17ch;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  max-width: 22ch;
 }
 .ink-gold {
   color: var(--gold-ink);
@@ -357,10 +358,11 @@ code {
 }
 .hero-title {
   /* Bounded by height too, so the copy (and its eval card) fits short windows. */
-  font-size: clamp(40px, min(5.5vw, 9.5vh), 86px);
+  font-family: var(--display);
+  font-size: clamp(34px, min(4.7vw, 8vh), 72px);
   font-weight: 500;
-  line-height: 1;
-  letter-spacing: -0.035em;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
 }
 .hero-lead {
   font-size: var(--text-lead);
@@ -484,10 +486,11 @@ code {
   margin-bottom: 18px;
 }
 .inst-title {
+  font-family: var(--display);
   font-size: var(--text-title);
   font-weight: 500;
-  line-height: 1.12;
-  letter-spacing: -0.02em;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
 }
 .inst-lead {
   margin-top: 10px;
@@ -724,9 +727,10 @@ code {
   color: var(--gold-ink);
 }
 .kind-name {
+  font-family: var(--display);
   font-size: var(--text-title);
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
 }
 .kind-bar {
   position: absolute;
@@ -1007,7 +1011,7 @@ code {
 
 /* ---------- //04 process ---------- */
 .process-title {
-  max-width: 20ch;
+  max-width: 24ch;
 }
 .process {
   position: relative;
@@ -1322,7 +1326,7 @@ code {
 }
 .close .display {
   margin-top: 16px;
-  max-width: 16ch;
+  max-width: 20ch;
 }
 .term {
   margin-top: 36px;

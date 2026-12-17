@@ -24,9 +24,11 @@
 
   --sans: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
+  /* Headlines are set in Plex Mono (wider than Plex Sans, so they run a size smaller). */
+  --display: var(--mono);
 
   --text-hero: clamp(44px, 7.4vw, 112px);
-  --text-display: clamp(34px, 4.6vw, 68px);
+  --text-display: clamp(30px, 3.9vw, 58px);
   --text-title: clamp(24px, 2.4vw, 34px);
   --text-lead: clamp(17px, 1.35vw, 20px);
   --text-body: 16px;

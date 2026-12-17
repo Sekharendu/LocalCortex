@@ -335,3 +335,13 @@ Direction: the icon beside each Space in the sidebar is a Fluent UI System Icons
 Reason: LocalCortex calls these groups Spaces, not folders; a planet fits the name and the shooting-star logo.
 
 Alternatives: switch every icon to Fluent (tried, then reverted at the user's request, keeping the existing icons); keep the folder.
+
+## 2026-12-17 — Landing page headlines are set in IBM Plex Mono
+
+Status: approved by the user on 2026-12-17.
+
+Direction: on the landing page (`landing/`) the hero title, the section headlines (`.display`) and the instrument title are set in IBM Plex Mono 500 through a `--display` token (`landing/src/styles/tokens.css`); body text stays IBM Plex Sans. Plex Mono is wider, so the display size is a step smaller (`--text-display` 30–58px, hero 34–72px) and headline line lengths are wider in `ch`. The web app's type is unchanged (Plex Mono there stays for code and keyboard hints).
+
+Reason: in Plex Sans the headlines read like the body text; mono ties them to the terminal, the eval numbers and the //-numbered sections, and needs no new font (it was already bundled).
+
+Alternatives (shown side by side): a display serif (Instrument Serif, Fraunces, Newsreader); Plex Sans with an Instrument Serif italic phrase; a grotesk with more character (Bricolage, Space, Schibsted Grotesk); Plex Sans light with one heavy word.
