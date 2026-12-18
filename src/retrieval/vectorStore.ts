@@ -220,7 +220,10 @@ export async function searchSimilar(
 /**
  * Hybrid search: one Qdrant call that prefetches candidates from both the `dense` and
  * `sparse` named vectors, then fuses the two rankings server-side with Reciprocal Rank
- * Fusion (RRF, Qdrant defaults: k=60, prefetches weighted equally).
+ * Fusion. RRF uses Qdrant's default k=2 (we don't set k) with weights [dense, sparse] =
+ * [2, 1] by default. Each list adds 1 / ((pos + 1) / weight + k - 1), pos 0-based, so a
+ * weight scales the rank position rather than the score: dense #3 counts like #1.5.
+ * Verified on Qdrant 1.18.2 (plain rrf: 1st + 3rd = 1/2 + 1/4 = 0.75).
  *
  * No score_threshold here -- RRF-fused scores are reciprocal-rank based, not cosine
  * similarities, so the existing threshold default (tuned for dense cosine scores) does
