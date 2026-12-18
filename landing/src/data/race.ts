@@ -148,5 +148,5 @@ export const PIT = {
 export const GARAGE = {
   name: "Garage",
   value: "your files were indexed before the race",
-  why: "Reading, splitting, embedding and storing happen when you upload, not when you ask. That's //04 below.",
+  why: "When you upload a file, it is read, split into passages, embedded with nomic-embed-text through Ollama and stored in Qdrant, all on your machine. That happens once, not each time you ask. //02 shows how each file type is read.",
 };

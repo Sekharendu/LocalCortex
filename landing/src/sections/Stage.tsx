@@ -53,6 +53,12 @@ function replayOrder(n: number) {
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const easeIn = (t: number) => t * t * t;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+// The pour: each tile releases between RELEASE_AT and RELEASE_AT + RELEASE_SPREAD
+// and lands FLIGHT later. The replay goes live the moment the last tile lands.
+const RELEASE_AT = 0.06;
+const RELEASE_SPREAD = 0.28;
+const FLIGHT = 0.24;
+const POUR_END = RELEASE_AT + RELEASE_SPREAD + FLIGHT;
 const liftAt = (p: number) => easeInOut(clamp((p - 0.14) / 0.46));
 
 function tileRect(t: Tile, plot: DOMRect | { x: number; y: number; width: number; height: number }) {
@@ -135,7 +141,7 @@ export function Stage() {
       const pick = () => cells[(Math.random() * cells.length) | 0];
       particles = tiles.map((tile) => {
         const c = pick();
-        return { sx: ox + c.x, sy: oy + c.y, ch: c.ch, release: 0.06 + Math.random() * 0.28, tile };
+        return { sx: ox + c.x, sy: oy + c.y, ch: c.ch, release: RELEASE_AT + Math.random() * RELEASE_SPREAD, tile };
       });
       const dust = Math.min(520, cells.length);
       for (let i = 0; i < dust; i++) {
@@ -166,7 +172,7 @@ export function Stage() {
 
       g.font = font;
       for (const pt of particles) {
-        const t = clamp((p - pt.release) / 0.24);
+        const t = clamp((p - pt.release) / FLIGHT);
         if (p < pt.release) continue;
         const liftAtRelease = liftAt(pt.release);
         const x0 = pt.sx;
@@ -240,7 +246,7 @@ export function Stage() {
         end: "bottom bottom",
         onUpdate: (self) => {
           store.current.p = self.progress;
-          setLive(self.progress > 0.66);
+          setLive(self.progress >= POUR_END);
         },
       });
       // Draw on GSAP's ticker, only while the stage is on screen.
@@ -298,7 +304,7 @@ function Instrument({ plotRef, live, store, redraw }: { plotRef: React.RefObject
   const [tally, setTally] = useState(() => (redraw ? { cleared: 139, stopped: 52, n: 191 } : { cleared: 0, stopped: 0, n: 0 }));
   const step = useRef(0);
 
-  // A new question every 1.15 s while the instrument is live: a repeating timeline, reverted by useGSAP.
+  // A question at once, then one every 1.15 s while live: a repeating timeline, reverted by useGSAP.
   useGSAP(
     () => {
     if (!live || redraw) return;
@@ -312,7 +318,7 @@ function Instrument({ plotRef, live, store, redraw }: { plotRef: React.RefObject
       store.current.highlight = { qi, t0: performance.now() };
       setLog((l) => [{ id: step.current, q: q.q, score: q.score, ...v }, ...l].slice(0, 6));
       setTally((t) => ({ cleared: t.cleared + (v.cleared ? 1 : 0), stopped: t.stopped + (v.cleared ? 0 : 1), n: t.n + 1 }));
-    }, undefined, 1.15);
+    }, undefined, 0).to({}, { duration: 1.15 });
     },
     { dependencies: [live, order, store, redraw], revertOnUpdate: true },
   );

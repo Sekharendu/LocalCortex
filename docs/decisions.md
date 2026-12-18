@@ -345,3 +345,13 @@ Direction: on the landing page (`landing/`) the hero title, the section headline
 Reason: in Plex Sans the headlines read like the body text; mono ties them to the terminal, the eval numbers and the //-numbered sections, and needs no new font (it was already bundled).
 
 Alternatives (shown side by side): a display serif (Instrument Serif, Fraunces, Newsreader); Plex Sans with an Instrument Serif italic phrase; a grotesk with more character (Bricolage, Space, Schibsted Grotesk); Plex Sans light with one heavy word.
+
+## 2026-12-17 — Landing page: Spaces section, privacy memo, no "How it works"
+
+Status: approved by the user on 2026-12-17.
+
+Direction: on the landing page (`landing/`), the "How it works" section (`Process.tsx`, six stage cards) is removed, and a new //03 "Spaces" section takes its place. It shows three example Spaces you can pick between; the picked one's files are searched and the others are not. It also lists four facts: a chat searches only its own Space, General, an empty Space still chats, and delete shows counts first. The order is now 01 Says no, 02 What it reads, 03 Spaces, 04 Follow one answer, 05 Measured, 06 Library, and the nav's "Pipeline" link is now "Spaces". The upload-time steps (read, split, embed, store, all local) move into the race's Garage note. The Manifesto's "Where your data goes" memo is split into three rows: stays on your machine / sent to write the answer / not used for training. The last row quotes Cloudflare's Workers AI data-usage page ("does not use Customer Content processed by Workers AI to train AI models", checked 2026-12-17) with a link, so it is Cloudflare's commitment, not ours. The footer adds "Design inspired by Parsewave" (plain text, no link).
+
+Reason: the page didn't explain Spaces or say that users' data isn't used for training. "How it works" repeated the race (//03 then) and "What it reads".
+
+Alternatives: keep "How it works", trimmed to the upload steps (rejected by the user); a separate privacy section (the memo was preferred); a Parsewave link (plain text was preferred).

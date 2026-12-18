@@ -70,6 +70,9 @@ export function AsciiCanvas({
     const s = state.current;
     const rm = reducedMotion();
     let raf = 0;
+    // While the loader covers the page the intro must not run: it would play
+    // half-hidden, then again when the sheet lifts.
+    let waiting = document.documentElement.classList.contains("ld");
 
     const measure = () => {
       const rect = cv.getBoundingClientRect();
@@ -92,6 +95,7 @@ export function AsciiCanvas({
       const h = cv.height;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, w, h);
+      if (waiting && !s.skip && !rm) return;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       g.font = s.font;
@@ -200,8 +204,14 @@ export function AsciiCanvas({
       s.lit.set(best, now);
     };
     const skip = () => (s.skip = true);
-    // The intro waits for the loader to lift.
-    const onLoaded = () => (s.t0 = performance.now());
+    // The intro starts once, as the loader begins to lift (lc:lift), or on
+    // lc:loaded if the lift event was missed. Never restarted.
+    const onLoaded = () => {
+      if (!waiting) return;
+      waiting = false;
+      s.t0 = performance.now();
+    };
+    window.addEventListener("lc:lift", onLoaded);
     window.addEventListener("lc:loaded", onLoaded);
     cv.addEventListener("pointermove", onMove);
     window.addEventListener("wheel", skip, { once: true, passive: true });
@@ -216,6 +226,7 @@ export function AsciiCanvas({
       ro.disconnect();
       io.disconnect();
       cv.removeEventListener("pointermove", onMove);
+      window.removeEventListener("lc:lift", onLoaded);
       window.removeEventListener("lc:loaded", onLoaded);
       window.removeEventListener("wheel", skip);
       window.removeEventListener("keydown", skip);

@@ -4,8 +4,8 @@ import { Loader } from "./sections/Loader";
 import { Nav } from "./sections/Nav";
 import { Stage } from "./sections/Stage";
 import { Reads } from "./sections/Reads";
+import { Spaces } from "./sections/Spaces";
 import { Race } from "./sections/Race";
-import { Process } from "./sections/Process";
 import { Measured } from "./sections/Measured";
 import { Library } from "./sections/Library";
 import { Manifesto } from "./sections/Manifesto";
@@ -32,8 +32,8 @@ export function App() {
       <main>
         <Stage />
         <Reads />
+        <Spaces />
         <Race />
-        <Process />
         <Measured />
         <Library />
         <Manifesto />

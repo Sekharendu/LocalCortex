@@ -38,7 +38,10 @@ export function Close() {
         </a>
       </div>
       <footer className="wrap foot">
-        <span>MIT © 2026 Sekharendu Dey</span>
+        <span className="foot-left">
+          <span>MIT © 2026 Sekharendu Dey</span>
+          <span className="foot-credit">Design inspired by Parsewave</span>
+        </span>
         <nav>
           <a href={DOCS} {...newTab(DOCS)}>
             <Scramble text="Docs" />

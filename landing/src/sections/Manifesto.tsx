@@ -61,13 +61,31 @@ export function Manifesto() {
         </p>
         <aside className="memo">
           <div className="memo-k">[ WHERE YOUR DATA GOES ]</div>
-          <p>
-            Files, the search index and your chats stay on your machine: Ollama, Qdrant and Postgres run in Docker beside the app.
-          </p>
-          <p>
-            To write an answer, the question, the passages chosen for it (sometimes a whole small document) and the recent turns
-            of the chat are sent to Cloudflare Workers AI, which also rewrites follow-up questions.
-          </p>
+          <p className="memo-lead">Five steps on your machine, one in the cloud.</p>
+          <div className="memo-row">
+            <b>Stays on your machine</b>
+            <p>
+              Your files, the search index and your chats live in Ollama, Qdrant and Postgres, running in Docker beside the
+              app. They stay private to you.
+            </p>
+          </div>
+          <div className="memo-row">
+            <b>Sent to write the answer</b>
+            <p>
+              The question, the passages chosen for it (sometimes a whole small document) and the recent turns of the chat go
+              to Cloudflare Workers AI, which also rewrites follow-up questions.
+            </p>
+          </div>
+          <div className="memo-row">
+            <b>Not used for training</b>
+            <p>
+              LocalCortex trains nothing on your data. Cloudflare says it does not use content processed by Workers AI to train
+              AI models.{" "}
+              <a href={links.cloudflareData} {...newTab(links.cloudflareData)}>
+                Cloudflare's data usage ↗
+              </a>
+            </p>
+          </div>
           <a href={links.architecture} {...newTab(links.architecture)}>
             Architecture →
           </a>

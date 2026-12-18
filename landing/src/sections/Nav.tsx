@@ -8,7 +8,7 @@ import { gsap, useGSAP } from "../lib/gsap";
 const LINKS = [
   { id: "calibration", label: "How it decides" },
   { id: "reads", label: "Files" },
-  { id: "process", label: "Pipeline" },
+  { id: "spaces", label: "Spaces" },
   { id: "measured", label: "Results" },
 ];
 

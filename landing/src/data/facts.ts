@@ -12,6 +12,7 @@ export const newTab = (href: string) =>
 export const links = {
   quickstart: `${DOCS}/quickstart`,
   usingApp: `${DOCS}/using-the-app`,
+  spaces: `${DOCS}/spaces`,
   ingestion: `${DOCS}/how-it-works/ingestion`,
   retrieval: `${DOCS}/how-it-works/retrieval`,
   answering: `${DOCS}/how-it-works/answering`,
@@ -20,6 +21,8 @@ export const links = {
   quality: `${DOCS}/evaluation/measuring-quality`,
   tried: `${DOCS}/evaluation/what-we-tried`,
   api: `${DOCS}/reference/api`,
+  // Cloudflare's Workers AI data-usage page ("No training", checked 2026-12-17).
+  cloudflareData: "https://developers.cloudflare.com/workers-ai/platform/data-usage/",
 };
 
 // src/generation/refusal.ts / promptBuilder.ts
