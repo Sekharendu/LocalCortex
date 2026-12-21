@@ -22,8 +22,18 @@ beforeAll(async () => {
 });
 
 describe("authConfigFromEnv", () => {
-  test("login is off without FIREBASE_PROJECT_ID", () => {
-    expect(authConfigFromEnv({})).toBeNull();
+  const NO_HOSTED = { proxyUrl: "", firebaseProjectId: "", firebaseApiKey: "" };
+  const HOSTED_TEST = { proxyUrl: "", firebaseProjectId: "hosted-project", firebaseApiKey: "hosted-key" };
+  test("login is off with no FIREBASE_PROJECT_ID and no hosted project", () => {
+    expect(authConfigFromEnv({}, NO_HOSTED)).toBeNull();
+  });
+  test("falls back to the hosted project when the env is unset or empty", () => {
+    const hosted = { projectId: "hosted-project", apiKey: "hosted-key" };
+    expect(authConfigFromEnv({}, HOSTED_TEST)).toEqual(hosted);
+    expect(authConfigFromEnv({ FIREBASE_PROJECT_ID: "", FIREBASE_API_KEY: "" }, HOSTED_TEST)).toEqual(hosted);
+  });
+  test("the env overrides the hosted project, key included", () => {
+    expect(() => authConfigFromEnv({ FIREBASE_PROJECT_ID: "mine" }, HOSTED_TEST)).toThrow(/FIREBASE_API_KEY/);
   });
   test("reads the project id and the web API key", () => {
     expect(authConfigFromEnv({ FIREBASE_PROJECT_ID: ` ${TEST_PROJECT_ID} `, FIREBASE_API_KEY: "web-key" })).toEqual({

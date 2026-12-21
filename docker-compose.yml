@@ -3,7 +3,7 @@ services:
     image: qdrant/qdrant:latest
     container_name: local-rag-qdrant
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
@@ -22,7 +22,7 @@ services:
     image: ollama/ollama:latest
     container_name: local-rag-ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
@@ -102,13 +102,11 @@ services:
     build: { context: ., target: api }
     profiles: [app]
     environment:
-      # Login (worker/README.md). Unset = single-user, no login.
+      # Sign-in and answers use the hosted LocalCortex service (src/hosted.ts) when these are
+      # empty, which is the normal case. Set them only to point at your own Worker or project.
       FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:-}
       FIREBASE_API_KEY: ${FIREBASE_API_KEY:-}
-      # Answers through the LocalCortex Worker; then the two Cloudflare values below can stay empty.
       CLOUDFLARE_PROXY_URL: ${CLOUDFLARE_PROXY_URL:-}
-      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
-      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       # Local reranker (default on); "off" disables it.
       RERANK_BACKEND: ${RERANK_BACKEND:-local}
       RERANK_MODEL_DIR: /models/bge-reranker-v2-m3

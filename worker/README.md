@@ -6,34 +6,38 @@ LocalCortex runs on each user's own computer. Two small hosted pieces make accou
 - **This Cloudflare Worker** holds the Cloudflare API token as a secret and forwards answer
   requests to Workers AI for signed-in users only. The token never ships with the app.
 
-Without `FIREBASE_PROJECT_ID` the app runs single-user exactly as before (development, evaluation scripts).
+This page is for whoever runs the hosted service. Users need none of it: the app ships the hosted
+service's public settings in `src/hosted.ts`, and environment variables override them.
 
 ## 1. Create the Firebase project
 
 1. console.firebase.google.com → **Create a project**. Google Analytics is not needed. Note the
    **Project ID** (e.g. `localcortex-1a2b3`).
-2. **Build → Authentication → Get started → Sign-in method → Email/Password**: turn on the first
-   switch (not "Email link") and save.
+2. **Build → Authentication → Get started → Sign-in method**: enable Google and GitHub (step 5).
+   Leave Email/Password **off**: anyone could script unlimited throwaway accounts with it, and the
+   Worker refuses to answer for any provider other than `google.com` and `github.com` anyway.
 3. Gear icon → **Project settings → Your apps → `</>` (Web)**: register an app (no Hosting). From the
    `firebaseConfig` it shows, copy `apiKey` and `projectId`. The web API key is public by design: it
-   identifies the project and grants nothing. Never put a service-account key in the app.
+   identifies the project and grants nothing. Never put a service-account key in the app. In Google
+   Cloud console → Credentials, restrict that key to the Identity Toolkit and Token Service APIs.
 4. **Authentication → Settings → Authorized domains** already lists `localhost`.
-5. Optional, for the "Continue with Google / GitHub" buttons (they show an error until enabled):
+5. The "Continue with Google / GitHub" buttons (the only way in; they show an error until enabled):
    - **Google:** Sign-in method → Add new provider → Google → enable, pick the support email, save.
    - **GitHub:** on GitHub, Settings → Developer settings → OAuth Apps → New OAuth App. Homepage
      `http://localhost:8080`; callback URL is the one Firebase shows in its GitHub provider dialog
      (`https://<project id>.firebaseapp.com/__/auth/handler`). Generate a client secret, then paste the
      Client ID and secret into Firebase → Sign-in method → GitHub and save.
    - One email can have one sign-in method: someone who signed up with Google can't then use GitHub
-     with the same email (the app says so). The server and Worker need nothing extra: all three
+     with the same email (the app says so). The server and Worker need nothing extra: both
      methods produce the same Firebase ID token.
 
 ## 2. Deploy the Worker
 
 ```powershell
 cd worker
-# Edit wrangler.toml: set CLOUDFLARE_ACCOUNT_ID and FIREBASE_PROJECT_ID.
+# Edit wrangler.toml: set FIREBASE_PROJECT_ID.
 npx wrangler login
+npx wrangler secret put CLOUDFLARE_ACCOUNT_ID     # kept out of the public repo
 npx wrangler secret put CLOUDFLARE_API_TOKEN      # paste a token with Workers AI: Read permission
 npx wrangler deploy                               # prints https://localcortex-proxy.<you>.workers.dev
 ```
@@ -45,7 +49,14 @@ Limits are Worker vars in `wrangler.toml`:
   the `usage` frame Workers AI sends at the end of the stream. Over the limit the Worker returns 429 with
   `Retry-After`. Kept per user in a SQLite-backed Durable Object (`UserUsage`, binding `USAGE`); the
   `[[migrations]]` block in `wrangler.toml` creates it on the first deploy, nothing to set up by hand.
+- `GLOBAL_NEURON_LIMIT` (9000): neurons all users together may spend in any rolling 24 hours, kept in
+  the same Durable Object under one shared ledger. It stops answers just under Cloudflare's 10,000 free
+  neurons however many accounts exist; past it the Worker returns 429
+  `{"error":"cloudflare daily allocation used up"}` and the app says the allowance is used up for everyone.
 - `MAX_OUTPUT_TOKENS` (1024).
+
+Only Google and GitHub sign-ins get answers: any other provider (email/password, anonymous) gets 403
+`{"error":"sign in with Google or GitHub"}`.
 
 The per-user budgets share one account-wide pool: Workers AI's free allocation (10,000 neurons a day,
 which in practice frees up over about 24 hours rather than at midnight UTC). Evaluation runs on the
@@ -62,7 +73,7 @@ The Worker checks each request's Firebase ID token against Google's public keys 
 
 ## 3. Configure the local app
 
-In `.env` next to `package.json`. Docker Compose reads it and passes these to the `api` service
+Only if you run your own Worker and Firebase project. In `.env` next to `package.json`. Docker Compose reads it and passes these to the `api` service
 (`docker-compose.yml`). `pnpm dev` does not read `.env`; set them in the shell instead
 (PowerShell: `$env:FIREBASE_PROJECT_ID = "..."`).
 
@@ -72,8 +83,7 @@ FIREBASE_API_KEY=<web apiKey>
 CLOUDFLARE_PROXY_URL=https://localcortex-proxy.<you>.workers.dev
 ```
 
-With `CLOUDFLARE_PROXY_URL` set, remove `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` from the
-local `.env`: they are not needed and should not be distributed.
+The app has no Cloudflare credentials of its own: every answer goes through the Worker.
 
 Then start: `docker compose --profile app up -d --build` (applies the migration itself) and open
 http://localhost:8080. From a git worktree add `-p localcortex`: Compose names the project after the
@@ -86,7 +96,7 @@ pnpm dev
 pnpm dev:web
 ```
 
-The API log says `(login on)`. The web app shows Sign in / Create account; the sidebar footer shows the
+The API log says `(login on)`. The web app shows Continue with Google / GitHub; the sidebar footer shows the
 signed-in email and Log out. The first account to sign in on a machine takes over the Spaces, chats
 and files created before accounts existed; later accounts start empty.
 
@@ -98,4 +108,3 @@ sign-in. The local Postgres `users` table only knows who signed in on that machi
 ## Not covered yet
 
 - The MCP server works only with login off.
-- No email verification or password-reset screen yet (both are Firebase SDK calls to add).

@@ -67,9 +67,9 @@ Follow-ups that point back ("what about part-timers?") are first rewritten into 
 
 ## Quick start
 
-**You need** Docker with Compose v2, internet access, and a Cloudflare account with a Workers AI API token. Only nomic-embed-text is downloaded (roughly 274 MB), plus application/infrastructure images.
+**You need** Docker with Compose v2, internet access, and a Google or GitHub account to sign in. No Cloudflare account or API token: answers go through the hosted LocalCortex service. Only nomic-embed-text is downloaded (roughly 274 MB), plus application/infrastructure images.
 
-Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` securely in the backend shell before starting Compose or `pnpm dev`. The API does not automatically load `.env` files. Compose can read a private `.env` file for substitution; never commit it or put these variables in frontend/Vite configuration. The token needs Workers AI access for the account. Optional `CLOUDFLARE_GEN_TIMEOUT_MS` defaults to `180000`.
+Nothing to configure: sign-in and answers use the hosted service's public settings in `src/hosted.ts`. `CLOUDFLARE_PROXY_URL`, `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` override them if you run your own Worker. Optional `CLOUDFLARE_GEN_TIMEOUT_MS` defaults to `180000`.
 
 ```bash
 git clone https://github.com/Sekharendu/LocalCortex.git
@@ -269,19 +269,15 @@ The fixed generation/rewrite model is `@cf/qwen/qwen3-30b-a3b-fp8`. Cloudflare's
 
 Thinking is disabled by rendering [Qwen's published no-thinking template](https://huggingface.co/Qwen/Qwen3-30B-A3B-FP8/blob/main/tokenizer_config.json) with a closed empty thinking block, using Cloudflare's documented [raw prompt mode](https://developers.cloudflare.com/workers-ai/features/prompting/). No unsupported `enable_thinking` parameter is sent. This combines documented capabilities and has not been verified end to end.
 
-Selected passages, including whole small documents when context assembly selects them, questions, and relevant conversation/rewrite inputs leave the device for Cloudflare inference. This integration makes no new retention or training guarantees; review [Cloudflare's data policy](https://developers.cloudflare.com/workers-ai/platform/data-usage/). Provider credentials stay on the backend. Generation errors do not echo prompts, responses, credentials or raw provider error bodies. `GET /health` still probes only local Ollama, Qdrant and Postgres; it does not verify Cloudflare access.
-
-The one-request synthetic runner is `pnpm exec tsx scripts/smoke-cloudflare.ts` after backend credentials are configured. It does not print generated content or credentials, and makes no request when credentials are missing.
-
-This integration's validation is deliberately limited to one tiny synthetic live inference check if credentials exist, otherwise blocked. No suites, builds or quality evaluations are run for it. A successful check proves connectivity and basic inference only, not streaming, cancellation, rewrites, refusals or complete application behavior. Existing evaluation scripts and historical results are not Cloudflare validation.
+Selected passages, including whole small documents when context assembly selects them, questions, and relevant conversation/rewrite inputs leave the device for Cloudflare inference. This integration makes no new retention or training guarantees; review [Cloudflare's data policy](https://developers.cloudflare.com/workers-ai/platform/data-usage/). The Cloudflare token stays on the hosted Worker and never reaches your machine. Generation errors do not echo prompts, responses, credentials or raw provider error bodies. `GET /health` still probes only local Ollama, Qdrant and Postgres; it does not verify Cloudflare access.
 
 ## Configuration
 
-Local infrastructure uses the defaults from `docker compose up -d`; generation additionally requires the backend Cloudflare credentials above. These are the main settings:
+Local infrastructure uses the defaults from `docker compose up -d`; generation uses the hosted answer service, with no credentials to set. These are the main settings:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | required | Backend account ID and Workers AI token |
+| `CLOUDFLARE_PROXY_URL` | hosted service | The answer proxy Worker. Set only if you run your own (`worker/README.md`) |
 | `OLLAMA_EMBED_MODEL` / `OLLAMA_EMBED_DIM` | `nomic-embed-text` / `768` | The embedding model and its dimension. Change both together, then re-ingest |
 | `RETRIEVE_SCORE_THRESHOLD` | `0.63` | How relevant a passage must be before the model sees it. Re-calibrate with `scripts/calibrate-threshold.ts` after changing models |
 | `RETRIEVE_MODE` | `hybrid` | `hybrid` (dense + BM25, fused in Qdrant) or `dense`. Hybrid put the answer in context 90.4% vs 88.2% on the QASPER dev set; they tie on the handbook eval sets |
@@ -300,7 +296,8 @@ Local infrastructure uses the defaults from `docker compose up -d`; generation a
 | `OLLAMA_EMBED_MODEL` | `nomic-embed-text` | Embedding model |
 | `OLLAMA_EMBED_DIM` | `768` | Expected embedding dimension; a mismatch fails loudly |
 | `OLLAMA_EMBED_PREFIXES` | on | nomic-embed-text's `search_query: ` / `search_document: ` task prefixes. `0` to disable (re-ingest after changing) |
-| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` | required | Backend credentials for fixed model `@cf/qwen/qwen3-30b-a3b-fp8` |
+| `CLOUDFLARE_PROXY_URL` | hosted service | Answer proxy Worker; the Cloudflare token lives only there |
+| `FIREBASE_PROJECT_ID` / `FIREBASE_API_KEY` | hosted project | Sign-in project; set both to use your own |
 | `CLOUDFLARE_GEN_TIMEOUT_MS` | `180000` | Generation timeout covering response headers and body |
 | `OLLAMA_NUM_CTX` | `5000` | Legacy context budget estimate, not a Cloudflare window setting |
 | `QDRANT_COLLECTION` | `rag` | Default collection |

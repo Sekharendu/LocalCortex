@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { HOSTED, type Hosted } from "./hosted.js";
 
 /**
- * Accounts. Firebase Authentication handles signup and login in the browser; this API only
- * checks the ID token it issues. Login is on when FIREBASE_PROJECT_ID is set; without it the
- * app runs single-user, exactly as before accounts existed.
+ * Accounts. Firebase Authentication handles Google and GitHub sign-in in the browser; this API
+ * only checks the ID token it issues. The hosted Firebase project (src/hosted.ts) is the
+ * default; FIREBASE_PROJECT_ID and FIREBASE_API_KEY override it.
  */
 
 export interface AuthUser {
@@ -21,11 +22,15 @@ export interface AuthConfig {
   apiKey: string;
 }
 
-/** Login settings from the environment, or null when login is off. */
-export function authConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AuthConfig | null {
-  const projectId = env.FIREBASE_PROJECT_ID?.trim();
+/**
+ * Login settings: FIREBASE_PROJECT_ID / FIREBASE_API_KEY when set, otherwise the hosted
+ * project's. Null (login off) only when neither gives a project.
+ */
+export function authConfigFromEnv(env: NodeJS.ProcessEnv = process.env, hosted: Readonly<Hosted> = HOSTED): AuthConfig | null {
+  const fromEnv = env.FIREBASE_PROJECT_ID?.trim();
+  const projectId = fromEnv || hosted.firebaseProjectId;
   if (!projectId) return null;
-  const apiKey = env.FIREBASE_API_KEY?.trim();
+  const apiKey = fromEnv ? env.FIREBASE_API_KEY?.trim() : hosted.firebaseApiKey;
   if (!apiKey) throw new Error("FIREBASE_PROJECT_ID is set but FIREBASE_API_KEY is not");
   return { projectId, apiKey };
 }

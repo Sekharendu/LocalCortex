@@ -356,6 +356,75 @@ Reason: the page didn't explain Spaces or say that users' data isn't used for tr
 
 Alternatives: keep "How it works", trimmed to the upload steps (rejected by the user); a separate privacy section (the memo was preferred); a Parsewave link (plain text was preferred).
 
+## 2026-12-17 — Docs: dark-only theme matching the landing, a V2 structure
+
+Status: requested on 2026-12-17; done in the working tree on `main`, not committed.
+
+Direction: the docs site (`site/`, served at /docs) takes the landing page's look and drops the light theme. Same dark surfaces (`#090b0e` / `#14171c` / `#1b1f25`), the gold → lavender `--accent-gradient`, IBM Plex Mono headings and Plex Sans body (bundled through @fontsource), a dark code theme, bracketed mono labels (`[ DOCS ]`, `[ ON THIS PAGE ]`), dashed lavender callouts and card-style previous/next links. The theme toggle is removed. The navigation splits into a user guide (Get started: Overview, Quickstart, Using the app, Spaces & files, Accounts & usage; How it works; Help) and a developer guide (Internals: architecture, HTTP API, configuration, Worker; Evaluation: measuring quality, V2 results, what we tried; Project: roadmap, changelog, contact). Every page is updated to V2: Spaces, accounts and the usage budget, hybrid search, the local reranker, the three Cloudflare models and the Worker. V1 measurements stay, labelled as history. New pages: Spaces & files, Accounts & usage, Reranking, Worker, V2 results, Changelog.
+
+Reason: the docs still described V1 (local llama3, plain vector search, Qwen) and looked like a different product from the landing page that links to them. A reader arriving from localcortex.space should land in the same visual world, and find the user tasks (getting started, Spaces, usage limits) apart from the internals and evaluation.
+
+Alternatives: keep the light/dark toggle with a restyled light theme (rejected: twice the styling to keep in step with a dark-only landing page); a docs framework such as Starlight or Docusaurus (rejected: a migration with new routing, while the current React + MDX + vite-react-ssg site already builds into `pages-dist/`); update the content only and keep the old look and flat navigation (rejected: the mismatch with the landing page stays, and V2's new topics had no natural place).
+
+## 2026-12-18 — The landing page leads with privacy
+
+Status: approved by the user on 2026-12-18. The copy is the user's own wording, with typos fixed.
+
+Direction: the landing page (`landing/`) now sells privacy first, and refusing to guess becomes the supporting proof.
+- **Hero:** label `[ PRIVATE BY DESIGN ]`, h1 "Your files stay yours."
+  - The lead says files are stored, indexed and searched locally, and only the passages an answer needs are sent to write it. None of it is stored externally or trains a model.
+  - The facts strip reads: Files & chats / Sources / Your data / License.
+  - The second button goes to the privacy memo ("Where your data goes").
+- **Nav:** a "Privacy" link comes first.
+- **Manifesto:** the section gets `id="privacy"`. The new line is "Your files stay yours. Only what an answer needs ever leaves, and only to write it." The memo gains a "Your account" row: sign-in knows your email, never your files or chats, and there are no analytics.
+- **Page title and description:** "private answers from your own files".
+- **The 01 lead:** a refusal sends no passage.
+- **The Run it note:** no Cloudflare token is needed, because answers go through the hosted proxy and users just sign in. Both model downloads are named.
+- **`docker-compose.yml`:** Qdrant (6333) and Ollama (11434) are now bound to `127.0.0.1`, as Postgres and the web app already were. Before this, anyone on the same network could read the search index, chunk text included.
+
+Reason: the user built LocalCortex around keeping users' documents and chats private, and wants it sold that way.
+
+Wording rule: never say "nothing leaves your machine". Answers are written by Cloudflare Workers AI, which receives the question, the chosen passages and recent turns. A refusal sends the question but no passages. "Not stored externally" rests on two things:
+- Cloudflare's Workers AI data-usage page (checked 2026-12-18): "Zero data retention" for standard inference, and "No training".
+- The proxy Worker stores only per-user call counts (`worker/src/usage.ts`).
+
+Login (Firebase) is on by default and stays on.
+
+Alternatives: lead with "won't guess / refuses" (it's the best-measured claim, but not the user's motive; it stays as the proof in //01); "never leaves your machine" (false while answers run on Cloudflare).
+
+## 2026-12-19 — Docs: readability and mobile fixes from a design critique
+
+Body text is 17px in a softer grey (`#c8cad1`), with prose and callouts capped at 612px (about 72 characters a line). Number columns in tables are right-aligned with tabular digits (`site/src/lib/rehype-numeric-cells.ts`). On phones the header keeps search as an icon, "On this page" is a collapsed `<details>`, and sidebar links and copy buttons are larger tap targets.
+
+Alternatives: a second `<Search>` for phones (each instance binds Ctrl K, so two modals would open); a prose cap in `em` (it resolves against each element's own font size, so 16px callouts ended 72px short of 17px paragraphs).
+
+## 2026-12-19 — Docs restyled after agentskills.io; type kept
+
+**Decision:** The docs site takes agentskills.io's calm frame and keeps the landing page's type and colours.
+- **Chrome:** no border under the header or beside the sidebar. The header is translucent and blurred.
+- **Sidebar:** the current page is a filled 12px pill instead of a gold edge bar.
+- **Blocks:** code blocks, callouts, cards and prev/next links are 16px-radius frames on the page background.
+- **Code copy:** an icon button in place of the word "Copy".
+- **Callouts:** a soft lavender or gold tint with an icon.
+- **Tables:** no outer frame, only row dividers.
+- **"On this page":** no rail; a gold dot marks the current section.
+- **Pipelines:** the two arrow-text pipeline diagrams (Overview, Reranking) are now tree-style code blocks with `# comments`.
+- **Overview:**
+  - (Superseded 2026-12-20: the hero and video were removed; see the readability pass below.)
+  - The page is now a docs hub: a two-sentence intro, the "what leaves your machine" note, then card grids ("Start here", "For developers") and a "How it works" flow: four linked steps with arrows and a bar showing which run on your machine and which on Cloudflare (dashed).
+  - The pipeline tree, feature tiles, results tables and stack chips moved off the Overview; each lives on its own page.
+
+IBM Plex Sans, Plex Mono headings and the `[ BRACKET ]` labels stay, so the docs still read as the same product as the landing page.
+
+Readability pass (2026-12-20): the docs copy agentskills.io's type exactly, measured in the browser. Inter (bundled via @fontsource-variable/inter) replaces Plex Sans. Body text is 16/28 in #a2a2a2 on a #0d0d0f page, across a 673px column. Headings are all 600: h1 36/40 #e2e2e2, h2 24/32 white, h3 20/28. Sidebar and TOC links are 14/24, and code is 14/24. The `[ BRACKET ]` labels are gone from the page eyebrow, the TOC and callouts. Plex Mono stays for code and the diagram labels. The landing page keeps Plex.
+- The Overview drops the hero (title, tagline and buttons) and the demo video, and opens on "What is LocalCortex?" as its h1.
+
+**Why:** The bordered, mono-heavy chrome felt busy next to the content, and the `─▶` pipelines wrapped badly and read as ASCII art. Tree blocks scroll inside their frame on phones and say what each step does in one line.
+
+**Alternatives:**
+- **Inter and sentence-case sidebar headings, as on agentskills.io.** Rejected: the docs would no longer match the landing.
+- **A styled stepper or SVG diagram for the pipelines.** Rejected for now: a code block reuses CodeBlock and costs no new component.
+
 ## 2026-12-21 — Demand signal at the limit, website-only analytics
 
 **Decision:**
@@ -377,3 +446,21 @@ Alternatives: keep "How it works", trimmed to the upload steps (rejected by the 
 - **Workers Paid with a daily dollar ceiling.** Deferred: the owner chose free only.
 - **Bring-your-own Cloudflare token.** Rejected: too much setup for users.
 - **"I'd pay" wording.** Rejected: "Notify me" promises exactly what the email is used for.
+
+## 2026-12-21 — Hosted-only answers, Google and GitHub sign-in only, a global cap
+
+**Decision:**
+- **Hosted-only answers.** Direct mode (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` in the app) is removed, along with `scripts/smoke-cloudflare.ts`. Every answer goes through the answer proxy Worker.
+- **The app ships the hosted settings.** `src/hosted.ts` holds the Worker URL and the Firebase project ID and web key, so a fresh clone signs in and answers with no setup. Environment variables still override them.
+- **Google and GitHub sign-in only.** The email and password form is gone. The Worker answers only tokens whose `firebase.sign_in_provider` is `google.com` or `github.com`; any other gets 403 `sign in with Google or GitHub`. `/usage` and `/interest` still accept any verified token.
+- **A global cap.** `GLOBAL_NEURON_LIMIT` (9,000 neurons in any rolling 24 hours) is kept in the same `UserUsage` Durable Object under the name `__all_users__`. Each call reserves on the user's ledger, then on the global one. A refusal cancels the user reservation and returns the existing 429 `cloudflare daily allocation used up`. This supersedes "no global ceiling was built" in the entry above.
+- **The Cloudflare account ID is a Worker secret** instead of a `[vars]` entry in the public `wrangler.toml`.
+
+**Why:** The published values (Worker URL, Firebase project ID and web key) are public by design, and the Cloudflare token never leaves the Worker. The real gaps were that email sign-up let anyone script unlimited accounts, each with 400 neurons a day, with nothing capping the total, and that direct mode was a ready-made "use your own Cloudflare account" switch.
+
+**Alternatives:**
+- **Hiding the Firebase key or Worker URL.** Rejected: anything a local app uses can be read from it, so these can't be secret. Restricting what they unlock is what works.
+- **Email verification instead of removing email sign-in.** Rejected: disposable inboxes still mass-create accounts.
+- **Relying on Cloudflare's own 4006 refusal.** Rejected: it caps only the free tier and does nothing if the account is ever moved to Workers Paid.
+
+**Manual steps (owner):** turn off Email/Password in the Firebase console; restrict the web API key to the Identity Toolkit and Token Service APIs; run `npx wrangler secret put CLOUDFLARE_ACCOUNT_ID` and redeploy the Worker; set a Cloudflare billing alert. Existing email/password users now get 403 on answers.

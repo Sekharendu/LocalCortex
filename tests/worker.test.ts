@@ -247,6 +247,58 @@ describe("answer proxy Worker", () => {
     });
   });
 
+  test("answers only Google and GitHub sign-ins; other providers get 403 but can still read /usage", async () => {
+    const { handle, upstream } = setup();
+    const { USAGE } = fakeUsageNamespace();
+    const e = env({ USAGE });
+    for (const provider of ["password", "anonymous", "custom"]) {
+      const token = await signer.sign({ firebase: { sign_in_provider: provider } });
+      const res = await call(handle, e, { token });
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as Json).error).toBe("sign in with Google or GitHub");
+      expect((await usageReq(handle, e, token)).status).toBe(200);
+    }
+    expect((await call(handle, e, { token: await signer.sign({ firebase: {} }) })).status).toBe(403);
+    expect(upstream).not.toHaveBeenCalled();
+    expect((await call(handle, e, { token: await signer.sign({ firebase: { sign_in_provider: "github.com" } }) })).status).toBe(200);
+  });
+
+  describe("global budget across all users", () => {
+    const reply = () => new Response(SSE_WITH_USAGE, { headers: { "content-type": "text/event-stream" } });
+
+    test("settles to the measured cost, refuses the next user with the allocation error, and frees their own reservation", async () => {
+      const { handle, upstream } = setup(reply);
+      const { USAGE } = fakeUsageNamespace();
+      // The ledger refuses once the total reaches the limit: one call measures 31.8 neurons.
+      const e = env({ USAGE, USER_NEURON_LIMIT: "100", GLOBAL_NEURON_LIMIT: "30" });
+      const ctx = waiter();
+      expect((await call(handle, e, { token: await signer.sign() }, ctx)).status).toBe(200);
+      await ctx.done();
+
+      const second = await signer.sign();
+      const refused = await call(handle, e, { token: second });
+      expect(refused.status).toBe(429);
+      expect(((await refused.json()) as Json).error).toBe("cloudflare daily allocation used up");
+      expect(refused.headers.get("retry-after")).toBeTruthy();
+      expect(upstream).toHaveBeenCalledTimes(1);
+      // The refused user's own budget is untouched: their reservation was cancelled.
+      expect(((await (await usageReq(handle, e, second)).json()) as Json).used).toBe(0);
+    });
+
+    test("frees up 24 hours later", async () => {
+      const clock = { t: Date.parse("2026-11-25T10:00:00Z") };
+      const { handle } = setup(reply, clock);
+      const { USAGE } = fakeUsageNamespace();
+      const e = env({ USAGE, GLOBAL_NEURON_LIMIT: "30" });
+      const ctx = waiter();
+      await call(handle, e, { token: await signer.sign() }, ctx);
+      await ctx.done();
+      expect((await call(handle, e, { token: await signer.sign() })).status).toBe(429);
+      clock.t = Date.parse("2026-11-26T10:00:01Z");
+      expect((await call(handle, e, { token: await signer.sign() })).status).toBe(200);
+    });
+  });
+
   test("upstream errors are reported without their body", async () => {
     const { handle } = setup(() => new Response("account details here", { status: 403 }));
     const res = await call(handle, env(), { token: await signer.sign() });

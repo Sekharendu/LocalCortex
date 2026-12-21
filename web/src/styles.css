@@ -2157,59 +2157,15 @@ button:disabled {
   line-height: 1.5;
 }
 
-.auth-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 8px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--bg-main);
-}
-
-.auth-tabs button {
-  flex: 1;
-  height: 30px;
-  border-radius: 999px;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-
-.auth-tabs button.active {
-  background: var(--bg-active);
-  color: var(--text);
-}
-
-.auth-notice {
-  margin: 8px 0 0;
-  color: var(--ok);
-  font-size: 13px;
-}
-
 .auth-submit {
   margin-top: 16px;
-}
-
-.auth-divider {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 18px 0 14px;
-  color: var(--text-faint);
-  font-size: 12px;
-}
-
-.auth-divider::before,
-.auth-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border-strong);
 }
 
 .auth-social {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  margin-top: 18px;
 }
 
 .auth-social-btn {

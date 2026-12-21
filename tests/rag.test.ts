@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { QdrantClient } from "@qdrant/js-client-rest";
 import { answerQuestion } from "../src/rag.js";
 import { isRefusal } from "../src/generation/refusal.js";
@@ -6,6 +6,16 @@ import { ingestDocument } from "../src/ingest/pipeline.js";
 import { deleteByDocumentId } from "../src/retrieval/vectorStore.js";
 import { deleteDocument } from "../src/documentStore.js";
 import { stackUp } from "./helpers/stack.js";
+
+// Answers go only through the hosted proxy, which needs a Google or GitHub Firebase ID
+// token. Paste one (from the web app's network tab) into LOCALCORTEX_TEST_ID_TOKEN to run
+// these end-to-end tests; without it they skip, like they do when the stack is down.
+const TEST_ID_TOKEN = process.env.LOCALCORTEX_TEST_ID_TOKEN?.trim();
+const canAnswer = stackUp && !!TEST_ID_TOKEN;
+vi.mock("../src/auth.js", async (load) => ({
+  ...(await load<typeof import("../src/auth.js")>()),
+  currentUser: () => (TEST_ID_TOKEN ? { id: "rag-test", email: null, accessToken: TEST_ID_TOKEN } : undefined),
+}));
 
 const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
 const TEST_COLLECTION = `rag-test-${process.pid}`;
@@ -15,7 +25,7 @@ const client = new QdrantClient({ url: QDRANT_URL, checkCompatibility: false });
 let documentId: string | null = null;
 
 beforeAll(async () => {
-  if (!stackUp) return;
+  if (!canAnswer) return;
   await client.deleteCollection(TEST_COLLECTION).catch(() => {});
   const r = await ingestDocument("data/sample.txt", {
     strategy: "recursive",
@@ -34,7 +44,7 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
-  if (!stackUp) return;
+  if (!canAnswer) return;
   if (documentId) {
     await deleteByDocumentId(TEST_COLLECTION, documentId).catch(() => {});
     await deleteDocument(documentId).catch(() => {});
@@ -43,7 +53,7 @@ afterAll(async () => {
 });
 
 describe("answerQuestion — end-to-end", () => {
-  test.skipIf(!stackUp)(
+  test.skipIf(!canAnswer)(
     "an answerable question yields an answer containing the key phrase",
     async () => {
       const { answer, citations } = await answerQuestion("What does the sample text say about a fox?", {
@@ -67,7 +77,7 @@ describe("answerQuestion — end-to-end", () => {
     },
   );
 
-  test.skipIf(!stackUp)(
+  test.skipIf(!canAnswer)(
     "an absent-topic question yields an explicit admission, not fabricated content",
     async () => {
       const { answer, citations } = await answerQuestion("What is the capital of France?", {
@@ -108,7 +118,7 @@ describe("answerQuestion — absent-topic stress (multiple questions)", () => {
     { q: "How do I bake a chocolate cake?", fabricationMarker: "preheat" },
   ];
   for (const c of ABSENT_CASES) {
-    test.skipIf(!stackUp)(
+    test.skipIf(!canAnswer)(
       `absent-topic stress: "${c.q}"`,
       async () => {
         const { answer } = await answerQuestion(c.q, { collection: TEST_COLLECTION });
@@ -139,7 +149,7 @@ describe("answerQuestion — follow-ups with history", () => {
     { role: "assistant" as const, content: "It says the quick brown fox jumps over the lazy dog." },
   ];
 
-  test.skipIf(!stackUp)(
+  test.skipIf(!canAnswer)(
     "a vague follow-up is resolved from the earlier turn",
     async () => {
       const { answer, citations } = await answerQuestion("What does it jump over?", {
@@ -153,7 +163,7 @@ describe("answerQuestion — follow-ups with history", () => {
     120_000,
   );
 
-  test.skipIf(!stackUp)(
+  test.skipIf(!canAnswer)(
     "a pronoun two turns after the subject is resolved (query rewrite)",
     async () => {
       // "it" refers to the fox from turn 1; turn 2 never names it. Embedding only the
@@ -174,7 +184,7 @@ describe("answerQuestion — follow-ups with history", () => {
     180_000,
   );
 
-  test.skipIf(!stackUp)(
+  test.skipIf(!canAnswer)(
     "an off-topic follow-up is still refused",
     async () => {
       const { answer, citations } = await answerQuestion("What is the capital of France?", {

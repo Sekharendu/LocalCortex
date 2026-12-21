@@ -17,7 +17,7 @@ export async function testSigner() {
   /** Signs a token shaped like a Firebase ID token; override any claim, or sign with a foreign key. */
   async function sign(claims: JWTPayload = {}, opts: { foreignKey?: boolean; expiresIn?: string | number } = {}) {
     const { sub = testUid(), iss = TEST_ISSUER, aud = TEST_PROJECT_ID, ...rest } = claims;
-    const jwt = new SignJWT({ email: "user@example.test", ...rest })
+    const jwt = new SignJWT({ email: "user@example.test", firebase: { sign_in_provider: "google.com" }, ...rest })
       .setProtectedHeader({ alg: "RS256", kid })
       .setIssuedAt()
       .setIssuer(iss)

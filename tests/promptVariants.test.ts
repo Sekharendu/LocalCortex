@@ -4,6 +4,11 @@ const mocks = vi.hoisted(() => ({ retrieve: vi.fn(), scope: vi.fn(), assemble: v
 vi.mock("../src/retrieval/retriever.js", () => ({ retrieve: mocks.retrieve }));
 vi.mock("../src/retrieval/documentScope.js", () => ({ resolveDocumentScope: mocks.scope, scopeQuestion: (q: string) => q }));
 vi.mock("../src/retrieval/context.js", () => ({ assembleContext: mocks.assemble }));
+// Answers always go through the proxy as a signed-in user.
+vi.mock("../src/auth.js", async (load) => ({
+  ...(await load<typeof import("../src/auth.js")>()),
+  currentUser: () => ({ id: "test-user", email: null, accessToken: "test-token" }),
+}));
 
 import { buildPrompt, formatHistory } from "../src/generation/promptBuilder.js";
 import { LEGACY_RAG_SYSTEM_PROMPT as RAG_SYSTEM_PROMPT, generate } from "../src/generation/llm.js";
@@ -24,8 +29,7 @@ const user = (b: Body) => b.messages.find(m => m.role === "user")!.content;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "a".repeat(32));
-  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-token");
+  vi.stubEnv("CLOUDFLARE_PROXY_URL", "https://proxy.example.workers.dev");
   vi.stubGlobal("fetch", fetchMock);
   contextConfig.expand = true; rerankConfig.enabled = false;
   mocks.scope.mockResolvedValue({ status: "resolved", documentIds: ["paper"] });

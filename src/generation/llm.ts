@@ -3,6 +3,7 @@ import { C_SYSTEM_PROMPT } from "./promptVariants.js";
 import { GenerationError } from "../errors.js";
 import { answerModel, DEFAULT_MODEL, type ModelKey } from "./models.js";
 import { currentUser } from "../auth.js";
+import { HOSTED } from "../hosted.js";
 export { PARTIAL_ANSWER_SYSTEM_PROMPT } from "./promptVariants.js";
 
 /** Cloudflare id of the default answer model. */
@@ -85,13 +86,6 @@ export async function* parseNdjsonStream(
 }
 
 
-// takes status as input and returns its appt. error message.
-export function cloudflareErrorMessage(status : number){
-  if(status === 429) return "Cloudflare's rate limit was reached. Wait a minute or pick another model. (HTTP 429)";
-  else if( status === 401 || status === 403 ) return `Cloudflare generation returned HTTP ${status} : check backend credentials and Workers AI permissions`; 
-  else return `Cloudflare generation returned HTTP ${status}`;
-}
-
 export interface GenerateOptions {
   system?: string;
   timeoutMs?: number;
@@ -128,32 +122,24 @@ function completion(value: unknown): Completion {
 }
 
 /**
- * Where answer requests go. With CLOUDFLARE_PROXY_URL set they go to the LocalCortex
- * Worker (worker/), which holds the Cloudflare token itself and is called with the
- * signed-in user's Firebase ID token; this install then needs no Cloudflare secret.
- * Otherwise straight to Cloudflare with the token from .env (single-user setups).
+ * Where answer requests go: always the LocalCortex Worker (worker/), which holds the Cloudflare
+ * token itself and is called with the signed-in user's Firebase ID token. No install ever needs
+ * a Cloudflare account or secret.
  */
-function endpoint(modelId: string): { url: string; token: string; proxied: boolean } {
+function endpoint(modelId: string): { url: string; token: string } {
   const proxy = proxyBase();
-  if (proxy) {
-    const token = currentUser()?.accessToken;
-    if (!token) throw new GenerationError("Answering through the LocalCortex proxy needs a signed-in user");
-    return { url: `${proxy}/ai/run/${modelId}`, token, proxied: true };
-  }
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  const token = process.env.CLOUDFLARE_API_TOKEN?.trim();
-  if (!accountId || !token) {
-    throw new GenerationError(
-      "Cloudflare generation requires CLOUDFLARE_PROXY_URL, or CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN, on the backend",
-    );
-  }
-  if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new GenerationError("CLOUDFLARE_ACCOUNT_ID must be a 32-character hexadecimal account ID");
-  return { url: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${modelId}`, token, proxied: false };
+  if (!proxy) throw new GenerationError("No LocalCortex proxy is configured (CLOUDFLARE_PROXY_URL)");
+  const token = currentUser()?.accessToken;
+  if (!token) throw new GenerationError("Answering through the LocalCortex proxy needs a signed-in user");
+  return { url: `${proxy}/ai/run/${modelId}`, token };
 }
 
-/** The LocalCortex proxy's base URL from CLOUDFLARE_PROXY_URL, validated; null when unset. */
+/**
+ * The LocalCortex proxy's base URL, validated: CLOUDFLARE_PROXY_URL when set (an override, e.g.
+ * a local `wrangler dev`), otherwise the hosted Worker (src/hosted.ts). Null only when neither is.
+ */
 export function proxyBase(): string | null {
-  const proxy = process.env.CLOUDFLARE_PROXY_URL?.trim().replace(/\/+$/, "");
+  const proxy = (process.env.CLOUDFLARE_PROXY_URL?.trim() || HOSTED.proxyUrl).replace(/\/+$/, "");
   if (!proxy) return null;
   let base: URL;
   try { base = new URL(proxy); } catch { throw new GenerationError("CLOUDFLARE_PROXY_URL is not a valid URL"); }
@@ -166,35 +152,26 @@ export function proxyBase(): string | null {
 
 type RefusalKind = "limit" | "allocation" | null;
 
-function failureHint(status: number, proxied: boolean, kind: RefusalKind = null): string {
+function failureHint(status: number, kind: RefusalKind = null): string {
   if (kind === "allocation") return " (today's free Cloudflare answer allowance is used up for everyone; answers resume once it frees up, within 24 hours)";
-  if (!proxied) return status === 401 || status === 403 ? " (check backend credentials and Workers AI permissions)" : "";
   if (status === 401) return " (sign in again)";
+  if (status === 403) return " (answers need a Google or GitHub sign-in; sign out and sign in with one of them)";
   if (kind === "limit") return " (your 24-hour usage limit is used up; the usage meter under the message box shows when it frees up)";
   if (status === 429) return " (Cloudflare is busy; try again shortly)";
   return "";
 }
 
 /**
- * Why a 429 was refused: the user's own budget (our Worker's `usage limit reached`), the account's
- * free daily allocation (the Worker's `cloudflare daily allocation used up`, or Cloudflare's error
- * code 4006 directly), or neither. Reads at most 4 KB, looks only at the error fields, never echoes.
+ * Why a 429 was refused: the user's own budget (the Worker's `usage limit reached`), the shared
+ * daily allowance (the Worker's `cloudflare daily allocation used up`: its global cap, or
+ * Cloudflare's own free allocation), or neither. Reads at most 4 KB, looks only at `error`.
  */
-async function refusalKind(response: Response, proxied: boolean): Promise<RefusalKind> {
+async function refusalKind(response: Response): Promise<RefusalKind> {
   try {
-    const body = JSON.parse((await response.text()).slice(0, 4096)) as {
-      error?: unknown;
-      errors?: { code?: unknown; message?: unknown }[];
-    };
-    if (proxied) {
-      if (body.error === "usage limit reached") return "limit";
-      if (body.error === "cloudflare daily allocation used up") return "allocation";
-      return null;
-    }
-    const usedUp = (body.errors ?? []).some(
-      (e) => e?.code === 4006 || (typeof e?.message === "string" && /daily free allocation/i.test(e.message)),
-    );
-    return usedUp ? "allocation" : null;
+    const body = JSON.parse((await response.text()).slice(0, 4096)) as { error?: unknown };
+    if (body.error === "usage limit reached") return "limit";
+    if (body.error === "cloudflare daily allocation used up") return "allocation";
+    return null;
   } catch {
     return null;
   }
@@ -215,7 +192,7 @@ export async function fetchProxyUsage(token: string, timeoutMs = 10_000): Promis
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {});
-    throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status, true)}`);
+    throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status)}`);
   }
   try {
     return (await response.json()) as Record<string, unknown>;
@@ -238,7 +215,7 @@ export async function sendProxyInterest(token: string, timeoutMs = 10_000): Prom
     throw new GenerationError("LocalCortex proxy unreachable");
   }
   await response.body?.cancel().catch(() => {});
-  if (!response.ok) throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status, true)}`);
+  if (!response.ok) throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status)}`);
   return true;
 }
 
@@ -280,12 +257,9 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
       });
       if (!response.ok) {
         // Do not echo provider bodies: they may contain sensitive request data.
-        const kind = response.status === 429 ? await refusalKind(response, target.proxied) : null;
+        const kind = response.status === 429 ? await refusalKind(response) : null;
         if (response.status !== 429) await response.body?.cancel().catch(() => {});
-        // Direct Cloudflare with no special refusal: the plain wording from main.
-        if (!target.proxied && kind === null) throw new GenerationError(cloudflareErrorMessage(response.status));
-        const via = target.proxied ? "LocalCortex proxy" : "Cloudflare generation";
-        throw new GenerationError(`${via} returned HTTP ${response.status}${failureHint(response.status, target.proxied, kind)}`);
+        throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status, kind)}`);
       }
       return response;
     },

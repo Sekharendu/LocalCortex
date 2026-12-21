@@ -70,7 +70,7 @@ const MAX_INGEST_BYTES = Number(process.env.MAX_INGEST_BYTES ?? 50 * 1024 * 1024
 const app: Express = express();
 const DEFAULT_COLLECTION = retrievalConfig.collection;
 
-// Login is on when FIREBASE_PROJECT_ID is set (see src/auth.ts); otherwise single-user.
+// Login is on with the hosted Firebase project unless overridden (see src/auth.ts and src/hosted.ts).
 const authConfig = authConfigFromEnv();
 
 app.use(express.json());
@@ -638,7 +638,7 @@ app.get("/models", (_req, res) => {
 
 // ----- usage -------------------------------------------------------------------------
 // The signed-in user's neuron budget, kept by the answer proxy (worker/src/usage.ts).
-// `{ enabled: false }` when answers don't go through the proxy (login off, or a direct Cloudflare setup).
+// `{ enabled: false }` when no one is signed in.
 app.get(
   "/usage",
   route(async (_req, res) => {

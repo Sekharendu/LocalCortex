@@ -1,12 +1,10 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { deleteApp, initializeApp, type FirebaseApp } from "firebase/app";
 import {
-  createUserWithEmailAndPassword,
   getAuth,
   GithubAuthProvider,
   GoogleAuthProvider,
   onIdTokenChanged,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
   type Auth,
@@ -15,7 +13,7 @@ import {
 import { getAuthConfig, setAuthHandlers } from "../api";
 
 // Login is optional: the API says whether it is on (GET /auth/config). When it is,
-// Firebase Authentication handles sign-up / sign-in in the browser and keeps the session
+// Firebase Authentication handles Google and GitHub sign-in in the browser and keeps the session
 // (refreshing the ID token itself); every API call then carries that token.
 
 export type AuthStatus = "loading" | "disabled" | "signedOut" | "signedIn" | "error";
@@ -30,9 +28,6 @@ export interface AuthState {
   userId: string | null;
   /** Set when /auth/config couldn't be read (API down). */
   error: string | null;
-  signIn(email: string, password: string): Promise<string | null>;
-  /** Returns an error, or a notice to show, or nulls when signed in. */
-  signUp(email: string, password: string): Promise<{ error: string | null; notice: string | null }>;
   /** Sign in (or sign up) with a Google or GitHub account in a popup; returns an error or null. */
   signInWith(provider: SocialProvider): Promise<string | null>;
   signOut(): Promise<void>;
@@ -117,25 +112,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       photoUrl: user?.photoURL ?? null,
       userId: user?.uid ?? null,
       error,
-      async signIn(email, password) {
-        if (!auth.current) return "Login isn't ready yet.";
-        try {
-          await signInWithEmailAndPassword(auth.current, email, password);
-          return null;
-        } catch (e) {
-          return friendly(e);
-        }
-      },
-      async signUp(email, password) {
-        if (!auth.current) return { error: "Login isn't ready yet.", notice: null };
-        try {
-          // Firebase signs the new user in straight away.
-          await createUserWithEmailAndPassword(auth.current, email, password);
-          return { error: null, notice: null };
-        } catch (e) {
-          return { error: friendly(e), notice: null };
-        }
-      },
       async signInWith(provider) {
         if (!auth.current) return "Login isn't ready yet.";
         try {
@@ -160,17 +136,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 function friendly(e: unknown): string | null {
   const code = typeof e === "object" && e && "code" in e ? String((e as { code: unknown }).code) : "";
   switch (code) {
-    case "auth/invalid-credential":
-    case "auth/wrong-password":
-    case "auth/user-not-found":
-    case "auth/invalid-login-credentials":
-      return "Wrong email or password.";
-    case "auth/email-already-in-use":
-      return "That email already has an account. Sign in instead.";
-    case "auth/invalid-email":
-      return "That doesn't look like an email address.";
-    case "auth/weak-password":
-      return "Use at least 6 characters for the password.";
     case "auth/too-many-requests":
       return "Too many attempts. Wait a few minutes and try again.";
     case "auth/network-request-failed":

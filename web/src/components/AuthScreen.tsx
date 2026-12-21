@@ -1,11 +1,9 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useAuth, type SocialProvider } from "../state/auth";
 import { App } from "../App";
 import { ChatProvider } from "../state/chat";
 import { DocumentsProvider } from "../state/documents";
 import { UsageProvider } from "../state/usage";
-
-const MIN_PASSWORD = 6;
 
 /** Shows the app when login is off or the user is signed in; otherwise the sign-in screen. */
 export function AuthGate() {
@@ -59,49 +57,12 @@ function GitHubIcon() {
 }
 
 function AuthScreen() {
-  const { signIn, signUp, signInWith } = useAuth();
-  const [mode, setMode] = useState<"signIn" | "signUp">("signIn");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const { signInWith } = useAuth();
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  function switchTo(next: "signIn" | "signUp") {
-    setMode(next);
-    setError(null);
-    setNotice(null);
-  }
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    if (mode === "signUp" && password.length < MIN_PASSWORD) {
-      setError(`Use at least ${MIN_PASSWORD} characters for the password.`);
-      return;
-    }
-    setBusy(true);
-    try {
-      if (mode === "signIn") {
-        setError(await signIn(email.trim(), password));
-      } else {
-        const result = await signUp(email.trim(), password);
-        setError(result.error);
-        if (result.notice) {
-          setNotice(result.notice);
-          setMode("signIn");
-          setPassword("");
-        }
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function social(provider: SocialProvider) {
     setError(null);
-    setNotice(null);
     setBusy(true);
     try {
       setError(await signInWith(provider));
@@ -112,40 +73,9 @@ function AuthScreen() {
 
   return (
     <Centered>
-      <form className="auth-card" onSubmit={(e) => void submit(e)}>
+      <div className="auth-card">
         <h1 className="auth-title">LocalCortex</h1>
         <p className="auth-sub">Your documents stay on this computer. The account is only for answering.</p>
-        <div className="auth-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={mode === "signIn"} className={mode === "signIn" ? "active" : ""} onClick={() => switchTo("signIn")}>
-            Sign in
-          </button>
-          <button type="button" role="tab" aria-selected={mode === "signUp"} className={mode === "signUp" ? "active" : ""} onClick={() => switchTo("signUp")}>
-            Create account
-          </button>
-        </div>
-        <label className="field">
-          Email
-          <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
-        </label>
-        <label className="field">
-          Password
-          <input
-            type="password"
-            autoComplete={mode === "signIn" ? "current-password" : "new-password"}
-            required
-            minLength={mode === "signUp" ? MIN_PASSWORD : undefined}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        {error && <p className="field-error" role="alert">{error}</p>}
-        {notice && <p className="auth-notice" role="status">{notice}</p>}
-        <button className="btn btn-primary auth-submit" type="submit" disabled={busy}>
-          {busy ? "Please wait…" : mode === "signIn" ? "Sign in" : "Create account"}
-        </button>
-        <div className="auth-divider" role="separator">
-          <span>or</span>
-        </div>
         <div className="auth-social">
           <button type="button" className="btn auth-social-btn" disabled={busy} onClick={() => void social("google")}>
             <GoogleIcon />
@@ -156,7 +86,8 @@ function AuthScreen() {
             Continue with GitHub
           </button>
         </div>
-      </form>
+        {error && <p className="field-error" role="alert">{error}</p>}
+      </div>
     </Centered>
   );
 }

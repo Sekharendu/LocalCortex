@@ -8,10 +8,11 @@
  *
  *   POST /ai/run/<model>   Authorization: Bearer <Firebase ID token>
  *
- * It checks the token against Google's public keys for the Firebase project, allows only the answer
+ * It checks the token against Google's public keys for the Firebase project, answers only users who
+ * signed in with Google or GitHub (accounts that are hard to mass-create), allows only the answer
  * models LocalCortex offers, caps the output length, keeps each user inside a neuron budget over a
- * rolling 24 hours (usage.ts), and passes the request body through to Workers AI, streaming the
- * reply back.
+ * rolling 24 hours and all users together inside a global one (usage.ts), and passes the request
+ * body through to Workers AI, streaming the reply back.
  *
  *   GET /usage             Authorization: Bearer <Firebase ID token>
  *
@@ -41,6 +42,7 @@ export const ALLOWED_MODELS = [
 ] as const;
 
 export interface Env {
+  /** Secret, like the token: `npx wrangler secret put CLOUDFLARE_ACCOUNT_ID`. */
   CLOUDFLARE_ACCOUNT_ID: string;
   /** Secret: `npx wrangler secret put CLOUDFLARE_API_TOKEN`. Needs Workers AI: Read. */
   CLOUDFLARE_API_TOKEN: string;
@@ -48,6 +50,8 @@ export interface Env {
   FIREBASE_PROJECT_ID: string;
   /** Neurons per user in any 24 hours. Default 400 (the free 10,000 a day shared by 25 users). */
   USER_NEURON_LIMIT?: string;
+  /** Neurons for all users together in any 24 hours. Default 9000 (headroom under the free 10,000). */
+  GLOBAL_NEURON_LIMIT?: string;
   /** Highest max_tokens a request may ask for. Default 1024. */
   MAX_OUTPUT_TOKENS?: string;
   /** Durable Object namespace of per-user ledgers (class UserUsage); without it there is no limit. */
@@ -56,6 +60,12 @@ export interface Env {
   DEMAND?: DurableObjectNamespaceLike;
   /** Secret for GET /admin/demand: `npx wrangler secret put ADMIN_TOKEN`. Without it the route is off. */
   ADMIN_TOKEN?: string;
+}
+
+/** A reservation held on one ledger while a call runs. */
+interface Held {
+  usage: UsageClient;
+  id: string;
 }
 
 /** The Workers runtime's execution context: work that may finish after the response is sent. */
@@ -77,6 +87,11 @@ export interface HandlerDeps {
 const MAX_BODY_BYTES = 256 * 1024;
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const MAX_UID_LENGTH = 128;
+/** Ledger name for the all-users budget; Firebase uids are alphanumeric, so it can't be a user's. */
+export const GLOBAL_LEDGER = "__all_users__";
+/** Sign-in providers whose users may ask for answers. Email/password and anonymous are refused. */
+const ANSWER_PROVIDERS = new Set(["google.com", "github.com"]);
+export const PROVIDER_REFUSED = "sign in with Google or GitHub";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -136,6 +151,7 @@ export function createHandler(deps: HandlerDeps = {}) {
   const keys: JWTVerifyGetKey = deps.jwks ? createLocalJWKSet(deps.jwks) : createRemoteJWKSet(new URL(FIREBASE_JWKS_URL));
   const ledger = deps.usage ?? ((env: Env, user: string) => (env.USAGE ? usageClient(env.USAGE, user) : null));
   const limitOf = (env: Env) => positiveInt(env.USER_NEURON_LIMIT, 400);
+  const globalLimitOf = (env: Env) => positiveInt(env.GLOBAL_NEURON_LIMIT, 9000);
   const demandOf = deps.demand ?? ((env: Env) => (env.DEMAND ? demandClient(env.DEMAND) : null));
 
   /** Records a refusal at a limit after the response is sent; a failure only loses the count. */
@@ -152,7 +168,7 @@ export function createHandler(deps: HandlerDeps = {}) {
     return (await signedIn(request, env))?.uid ?? null;
   }
 
-  async function signedIn(request: Request, env: Env): Promise<{ uid: string; email: string | null } | null> {
+  async function signedIn(request: Request, env: Env): Promise<{ uid: string; email: string | null; provider: string | null } | null> {
     const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "");
     if (!match) return null;
     const projectId = env.FIREBASE_PROJECT_ID.trim();
@@ -165,14 +181,16 @@ export function createHandler(deps: HandlerDeps = {}) {
       const sub = payload.sub;
       if (typeof sub !== "string" || sub.length === 0 || sub.length > MAX_UID_LENGTH) return null;
       const email = typeof payload.email === "string" && payload.email.length <= 320 ? payload.email : null;
-      return { uid: sub, email };
+      const firebase = payload.firebase as { sign_in_provider?: unknown } | undefined;
+      const provider = typeof firebase?.sign_in_provider === "string" ? firebase.sign_in_provider : null;
+      return { uid: sub, email, provider };
     } catch {
       return null;
     }
   }
 
-  /** Reads the reply's second copy to its end, then settles the reservation to the reported cost. */
-  async function settleFromStream(usage: UsageClient, id: string, model: string, stream: ReadableStream<Uint8Array>, fallback: number) {
+  /** Reads the reply's second copy to its end, then settles every reservation to the reported cost. */
+  async function settleFromStream(held: Held[], model: string, stream: ReadableStream<Uint8Array>, fallback: number) {
     let text = "";
     try {
       const decoder = new TextDecoder();
@@ -182,9 +200,10 @@ export function createHandler(deps: HandlerDeps = {}) {
     }
     const u = lastUsage(text);
     const neurons = u ? neuronCost(model, u.prompt_tokens, u.completion_tokens) : fallback;
-    await usage.settle(id, Number.isFinite(neurons) ? neurons : fallback).catch((err: unknown) => {
+    const cost = Number.isFinite(neurons) ? neurons : fallback;
+    await Promise.all(held.map(({ usage, id }) => usage.settle(id, cost).catch((err: unknown) => {
       console.error(`[usage] settle failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
+    })));
   }
 
   return async function handle(request: Request, env: Env, ctx?: WaitUntil): Promise<Response> {
@@ -243,8 +262,10 @@ export function createHandler(deps: HandlerDeps = {}) {
     const model = decodeURIComponent(route[1]);
     if (!(ALLOWED_MODELS as readonly string[]).includes(model)) return json(400, { error: "model not allowed" });
 
-    const user = await userId(request, env);
-    if (!user) return json(401, { error: "sign in required" });
+    const who = await signedIn(request, env);
+    if (!who) return json(401, { error: "sign in required" });
+    if (!who.provider || !ANSWER_PROVIDERS.has(who.provider)) return json(403, { error: PROVIDER_REFUSED });
+    const user = who.uid;
 
     const declared = Number(request.headers.get("content-length"));
     if (declared > MAX_BODY_BYTES) return json(413, { error: "request too large" });
@@ -267,11 +288,16 @@ export function createHandler(deps: HandlerDeps = {}) {
     body.max_tokens = maxTokens;
     const outbound = JSON.stringify(body);
 
-    // Reserve the call's estimated cost before sending it; refuse once the 24-hour budget is used.
-    // The Durable Object serializes a user's requests, so parallel questions can't both slip past.
+    // Reserve the call's estimated cost before sending it: first on the user's 24-hour budget, then
+    // on the all-users one. Each Durable Object serializes its requests, so parallel questions can't
+    // both slip past. A refusal by the second releases the first.
     const usage = ledger(env, user);
+    const everyone = usage ? ledger(env, GLOBAL_LEDGER) : null;
     const estimate = estimateCost(model, new TextEncoder().encode(outbound).byteLength, maxTokens);
-    let reservation: string | null = null;
+    const held: Held[] = [];
+    const release = async () => {
+      await Promise.all(held.map(({ usage: u, id }) => u.cancel(id).catch(() => {})));
+    };
     if (usage) {
       let result;
       try {
@@ -283,11 +309,23 @@ export function createHandler(deps: HandlerDeps = {}) {
         noteCapHit(env, ctx, user, "user");
         return json(429, { error: "usage limit reached", usage: result.summary }, { "retry-after": retryAfter(result.summary.nextFreeAt, now()) });
       }
-      reservation = result.id;
+      held.push({ usage, id: result.id });
     }
-    const release = async () => {
-      if (usage && reservation) await usage.cancel(reservation).catch(() => {});
-    };
+    if (everyone) {
+      let result;
+      try {
+        result = await everyone.reserve(model, estimate, globalLimitOf(env), now().getTime());
+      } catch {
+        await release();
+        return json(503, { error: "usage check unavailable, try again shortly" });
+      }
+      if (!result.ok) {
+        await release();
+        noteCapHit(env, ctx, user, "allocation");
+        return json(429, { error: ALLOCATION_USED_UP }, { "retry-after": retryAfter(result.summary.nextFreeAt, now()) });
+      }
+      held.push({ usage: everyone, id: result.id });
+    }
 
     let reply: Response;
     try {
@@ -318,12 +356,12 @@ export function createHandler(deps: HandlerDeps = {}) {
     }
 
     let clientBody = reply.body;
-    if (usage && reservation) {
+    if (held.length > 0) {
       if (reply.body) {
         // One copy streams to the user; the other is read to its end for the `usage` frame.
         const [toClient, toLedger] = reply.body.tee();
         clientBody = toClient;
-        const settling = settleFromStream(usage, reservation, model, toLedger, estimate);
+        const settling = settleFromStream(held, model, toLedger, estimate);
         if (ctx) ctx.waitUntil(settling);
       } else {
         await release();
