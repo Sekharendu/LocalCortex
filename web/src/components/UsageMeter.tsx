@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { notifyInterest } from "../api";
+import { useAuth } from "../state/auth";
 import { clock, useUsage } from "../state/usage";
 
 /** "in 3 hr 12 min" / "in 8 min" / "in under a minute". */
@@ -48,6 +50,43 @@ function Orbit({ size, stroke, share, star = false }: { size: number; stroke: nu
         />
       )}
     </svg>
+  );
+}
+
+const NOTIFY_KEY = "localcortex.notifyPaidPlan";
+
+/**
+ * At the limit: one offer to be emailed when a paid plan exists. The click goes to the proxy, which
+ * keeps the account and its email for that and nothing else. Remembered on this device afterwards.
+ */
+function NotifyMe() {
+  const { email } = useAuth();
+  const [state, setState] = useState<"idle" | "sending" | "done" | "error">(() =>
+    localStorage.getItem(NOTIFY_KEY) ? "done" : "idle",
+  );
+
+  async function send() {
+    setState("sending");
+    try {
+      await notifyInterest();
+      localStorage.setItem(NOTIFY_KEY, new Date().toISOString());
+      setState("done");
+    } catch {
+      setState("error");
+    }
+  }
+
+  if (state === "done") return <p className="usage-notify usage-notify-done">You're on the list. We'll email you once more usage is available.</p>;
+  return (
+    <div className="usage-notify">
+      <p>
+        Need more answers a day? We'll email {email ? <b>{email}</b> : "you"} once a paid plan exists. Nothing else.
+      </p>
+      <button type="button" className="usage-notify-btn" disabled={state === "sending"} onClick={() => void send()}>
+        {state === "sending" ? "Saving…" : "Notify me"}
+      </button>
+      {state === "error" && <span className="usage-danger">Couldn't save that. Try again.</span>}
+    </div>
   );
 }
 
@@ -136,6 +175,8 @@ export function UsageMeter() {
                   : "Nothing used in 24 hours"}
             </span>
           </div>
+
+          {full && <NotifyMe />}
 
           {models.length > 0 && (
             <div className="usage-models">

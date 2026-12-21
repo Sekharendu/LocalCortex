@@ -206,6 +206,11 @@ export async function getUsage(): Promise<Usage> {
   return request<Usage>("/usage");
 }
 
+/** "Notify me" at the usage limit: the proxy notes this account (and its email) as wanting more. */
+export async function notifyInterest(): Promise<void> {
+  await request<{ ok: true }>("/usage/interest", { method: "POST" });
+}
+
 export async function listSpaces(): Promise<Space[]> {
   return (await request<{ spaces: Space[] }>("/spaces")).spaces;
 }

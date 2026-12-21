@@ -224,6 +224,24 @@ export async function fetchProxyUsage(token: string, timeoutMs = 10_000): Promis
   }
 }
 
+/**
+ * Tells the proxy this user wants to hear about a paid plan ("Notify me" at the usage limit).
+ * The proxy takes the email from the signed-in user's token. False when there is no proxy.
+ */
+export async function sendProxyInterest(token: string, timeoutMs = 10_000): Promise<boolean> {
+  const proxy = proxyBase();
+  if (!proxy) return false;
+  let response: Response;
+  try {
+    response = await fetch(`${proxy}/interest`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+  } catch {
+    throw new GenerationError("LocalCortex proxy unreachable");
+  }
+  await response.body?.cancel().catch(() => {});
+  if (!response.ok) throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status, true)}`);
+  return true;
+}
+
 /** Per-call ownership: timeout covers headers AND body; callers always dispose. */
 function request(prompt: string, stream: boolean, opts: GenerateOptions) {
   opts.signal?.throwIfAborted();

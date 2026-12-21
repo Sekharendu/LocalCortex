@@ -2447,6 +2447,45 @@ button:disabled {
   background: rgba(239, 241, 245, 0.06);
 }
 
+.usage-notify {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.usage-notify p {
+  margin: 0;
+}
+
+.usage-notify b {
+  color: var(--text);
+  font-weight: 500;
+  word-break: break-all;
+}
+
+.usage-notify-done {
+  color: var(--text-muted);
+}
+
+.usage-notify-btn {
+  justify-self: start;
+  padding: 4px 12px;
+  border-radius: 8px;
+  background: var(--text);
+  color: var(--bg-main);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.usage-notify-btn:disabled {
+  opacity: 0.6;
+}
+
 /* ----- sidebar resize handle ------------------------------------------------------ */
 
 /* Only beside the chat; in drawer mode the sidebar is position: fixed. */

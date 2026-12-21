@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
 import rehypeShiki from "@shikijs/rehype";
 import { remarkHeadings } from "./src/lib/remark-headings";
+import { cloudflareAnalytics } from "../scripts/vite-cf-analytics.mjs";
 
 // localcortex.space serves the docs from /docs/ (the landing page is at /); other hosts (Vercel,
 // local dev) serve it from /. SITE_BASE lets the one build target either.
@@ -16,6 +17,7 @@ export default defineConfig({
     __SITE_BASE__: JSON.stringify(base),
   },
   plugins: [
+    cloudflareAnalytics(),
     {
       enforce: "pre",
       ...mdx({

@@ -355,3 +355,25 @@ Direction: on the landing page (`landing/`), the "How it works" section (`Proces
 Reason: the page didn't explain Spaces or say that users' data isn't used for training. "How it works" repeated the race (//03 then) and "What it reads".
 
 Alternatives: keep "How it works", trimmed to the upload steps (rejected by the user); a separate privacy section (the memo was preferred); a Parsewave link (plain text was preferred).
+
+## 2026-12-21 — Demand signal at the limit, website-only analytics
+
+**Decision:**
+- **Free only, no spending ceiling.** Answers stay on Cloudflare's free 10,000 neurons a day. Past that, Cloudflare itself refuses (error 4006) and charges nothing. The Worker already tells users that apart from their own cap, so no global ceiling was built.
+- **A demand ledger replaces building payments for now.**
+  - A single `Demand` Durable Object (`worker/src/demand.ts`) records each refusal at a limit, once per user, UTC day and kind (`user` / `allocation`).
+  - It also records who clicked **Notify me** in the usage popover (`POST /interest`), with the email from their Firebase token.
+  - `GET /admin/demand` (secret `ADMIN_TOKEN`) returns users who hit a limit in 7/30 days, how many asked, and the list.
+  - The ratio "asked ÷ hit the limit" decides whether payments get built.
+- **Analytics on the website only.**
+  - Cloudflare Web Analytics (cookieless, aggregate) is added to the landing page and docs at build time, and only when `VITE_CF_ANALYTICS_TOKEN` is set (repo variable `CF_ANALYTICS_TOKEN`).
+  - The landing privacy memo reads the same variable, so it says "counts visits without cookies" only when the beacon is really there.
+  - The app sends no analytics.
+- **Clones** are read from GitHub's traffic API by `scripts/github-traffic.sh` and appended weekly to `launch/traffic.csv` (GitHub keeps only 14 days).
+
+**Why:** Before building payments, find out whether anyone wants more than the free cap. Use a signal that costs nothing and keeps no content.
+
+**Alternatives:**
+- **Workers Paid with a daily dollar ceiling.** Deferred: the owner chose free only.
+- **Bring-your-own Cloudflare token.** Rejected: too much setup for users.
+- **"I'd pay" wording.** Rejected: "Notify me" promises exactly what the email is used for.

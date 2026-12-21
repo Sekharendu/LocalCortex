@@ -25,7 +25,7 @@ import {
   countUnscopedPoints,
 } from "./retrieval/vectorStore.js";
 import { ANSWER_MODELS, DEFAULT_MODEL, isModelKey, type ModelKey } from "./generation/models.js";
-import { fetchProxyUsage } from "./generation/llm.js";
+import { fetchProxyUsage, sendProxyInterest } from "./generation/llm.js";
 import {
   createSpace,
   deleteSpace,
@@ -656,6 +656,23 @@ app.get(
       res.set("cache-control", "no-store").json(usage ?? { enabled: false });
     } catch (e) {
       res.status(502).json({ error: e instanceof Error ? e.message : "usage unavailable" });
+    }
+  }),
+);
+
+// "Notify me" at the usage limit: the proxy records the user (and the email on their token) as
+// wanting to hear about a paid plan. Nothing else is sent.
+app.post(
+  "/usage/interest",
+  route(async (_req, res) => {
+    const user = userOf(res);
+    if (!user) return void res.status(404).json({ error: "not available without sign-in" });
+    try {
+      const sent = await sendProxyInterest(user.accessToken);
+      if (!sent) return void res.status(404).json({ error: "not available without the LocalCortex proxy" });
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(502).json({ error: e instanceof Error ? e.message : "couldn't save that" });
     }
   }),
 );

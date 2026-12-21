@@ -20,3 +20,13 @@ class_name = "UserUsage"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserUsage"]
+
+# Demand ledger (worker/src/demand.ts): who hit a limit, who asked about a paid plan. One instance.
+# Read it with GET /admin/demand after: npx wrangler secret put ADMIN_TOKEN
+[[durable_objects.bindings]]
+name = "DEMAND"
+class_name = "Demand"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Demand"]

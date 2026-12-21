@@ -35,6 +35,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # Landing page at the domain root, docs under /docs/ (see scripts/build-pages.mjs).
       - run: pnpm build:pages
+        env:
+          # Cloudflare Web Analytics site token (public). Unset = no analytics on the pages.
+          VITE_CF_ANALYTICS_TOKEN: ${{ vars.CF_ANALYTICS_TOKEN }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: pages-dist

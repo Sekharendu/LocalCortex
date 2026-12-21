@@ -16,11 +16,22 @@
  *   GET /usage             Authorization: Bearer <Firebase ID token>
  *
  * returns that user's budget: used, remaining, and when the oldest call drops out of the window.
+ *
+ *   POST /interest         Authorization: Bearer <Firebase ID token>
+ *
+ * records that the user asked to be told about a paid plan (with the email from their token), and
+ *
+ *   GET /admin/demand      Authorization: Bearer <ADMIN_TOKEN>
+ *
+ * returns how many users hit a limit and how many asked (demand.ts). Each refusal at a limit is
+ * also recorded there, once per user and day.
  */
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
+import { demandClient, type CapKind, type DemandClient } from "./demand.js";
 import { estimateCost, lastUsage, neuronCost, usageClient, type DurableObjectNamespaceLike, type UsageClient } from "./usage.js";
 
 export { UserUsage } from "./usage.js";
+export { Demand } from "./demand.js";
 
 /** Must match the model ids in src/generation/models.ts (a test checks this). */
 export const ALLOWED_MODELS = [
@@ -41,6 +52,10 @@ export interface Env {
   MAX_OUTPUT_TOKENS?: string;
   /** Durable Object namespace of per-user ledgers (class UserUsage); without it there is no limit. */
   USAGE?: DurableObjectNamespaceLike;
+  /** Durable Object namespace of the demand ledger (class Demand); without it nothing is recorded. */
+  DEMAND?: DurableObjectNamespaceLike;
+  /** Secret for GET /admin/demand: `npx wrangler secret put ADMIN_TOKEN`. Without it the route is off. */
+  ADMIN_TOKEN?: string;
 }
 
 /** The Workers runtime's execution context: work that may finish after the response is sent. */
@@ -55,6 +70,8 @@ export interface HandlerDeps {
   now?: () => Date;
   /** Per-user ledger; the USAGE Durable Object when omitted. */
   usage?: (env: Env, user: string) => UsageClient | null;
+  /** Demand ledger; the DEMAND Durable Object when omitted. */
+  demand?: (env: Env) => DemandClient | null;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
@@ -102,6 +119,16 @@ export async function isAllocationUsedUp(reply: Response): Promise<boolean> {
   }
 }
 
+/** Compares two secrets in time that doesn't depend on where they first differ. */
+async function sameSecret(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([a, b].map((s) => crypto.subtle.digest("SHA-256", enc.encode(s))));
+  const u = new Uint8Array(x), v = new Uint8Array(y);
+  let diff = 0;
+  for (let i = 0; i < u.length; i++) diff |= u[i] ^ v[i];
+  return diff === 0;
+}
+
 export function createHandler(deps: HandlerDeps = {}) {
   const upstream = deps.fetchUpstream ?? ((input, init) => fetch(input, init));
   const now = deps.now ?? (() => new Date());
@@ -109,8 +136,23 @@ export function createHandler(deps: HandlerDeps = {}) {
   const keys: JWTVerifyGetKey = deps.jwks ? createLocalJWKSet(deps.jwks) : createRemoteJWKSet(new URL(FIREBASE_JWKS_URL));
   const ledger = deps.usage ?? ((env: Env, user: string) => (env.USAGE ? usageClient(env.USAGE, user) : null));
   const limitOf = (env: Env) => positiveInt(env.USER_NEURON_LIMIT, 400);
+  const demandOf = deps.demand ?? ((env: Env) => (env.DEMAND ? demandClient(env.DEMAND) : null));
+
+  /** Records a refusal at a limit after the response is sent; a failure only loses the count. */
+  function noteCapHit(env: Env, ctx: WaitUntil | undefined, user: string, kind: CapKind) {
+    const demand = demandOf(env);
+    if (!demand) return;
+    const done = demand.capHit(user, kind, now().getTime()).catch((err: unknown) => {
+      console.error(`[demand] cap hit not recorded: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    if (ctx) ctx.waitUntil(done);
+  }
 
   async function userId(request: Request, env: Env): Promise<string | null> {
+    return (await signedIn(request, env))?.uid ?? null;
+  }
+
+  async function signedIn(request: Request, env: Env): Promise<{ uid: string; email: string | null } | null> {
     const match = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "");
     if (!match) return null;
     const projectId = env.FIREBASE_PROJECT_ID.trim();
@@ -121,7 +163,9 @@ export function createHandler(deps: HandlerDeps = {}) {
         algorithms: ["RS256"],
       });
       const sub = payload.sub;
-      return typeof sub === "string" && sub.length > 0 && sub.length <= MAX_UID_LENGTH ? sub : null;
+      if (typeof sub !== "string" || sub.length === 0 || sub.length > MAX_UID_LENGTH) return null;
+      const email = typeof payload.email === "string" && payload.email.length <= 320 ? payload.email : null;
+      return { uid: sub, email };
     } catch {
       return null;
     }
@@ -158,6 +202,34 @@ export function createHandler(deps: HandlerDeps = {}) {
         return json(200, { enabled: true, ...(await usage.summary(limitOf(env), now().getTime())) }, { "cache-control": "no-store" });
       } catch {
         return json(503, { error: "usage is unavailable right now" });
+      }
+    }
+
+    if (url.pathname === "/interest") {
+      if (request.method !== "POST") return json(405, { error: "method not allowed" }, { allow: "POST" });
+      if (!env.FIREBASE_PROJECT_ID) return json(500, { error: "proxy is not configured" });
+      const who = await signedIn(request, env);
+      if (!who) return json(401, { error: "sign in required" });
+      const demand = demandOf(env);
+      if (!demand) return json(503, { error: "not available" });
+      try {
+        await demand.interest(who.uid, who.email, now().getTime());
+      } catch {
+        return json(503, { error: "couldn't save that, try again shortly" });
+      }
+      return json(200, { ok: true });
+    }
+
+    if (url.pathname === "/admin/demand") {
+      if (request.method !== "GET") return json(405, { error: "method not allowed" }, { allow: "GET" });
+      const given = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+      if (!env.ADMIN_TOKEN || !given || !(await sameSecret(given, env.ADMIN_TOKEN))) return json(401, { error: "unauthorized" });
+      const demand = demandOf(env);
+      if (!demand) return json(200, { enabled: false }, { "cache-control": "no-store" });
+      try {
+        return json(200, { enabled: true, ...(await demand.summary(now().getTime())) }, { "cache-control": "no-store" });
+      } catch {
+        return json(503, { error: "demand is unavailable right now" });
       }
     }
 
@@ -208,6 +280,7 @@ export function createHandler(deps: HandlerDeps = {}) {
         return json(503, { error: "usage check unavailable, try again shortly" });
       }
       if (!result.ok) {
+        noteCapHit(env, ctx, user, "user");
         return json(429, { error: "usage limit reached", usage: result.summary }, { "retry-after": retryAfter(result.summary.nextFreeAt, now()) });
       }
       reservation = result.id;
@@ -237,7 +310,10 @@ export function createHandler(deps: HandlerDeps = {}) {
       const usedUp = reply.status === 429 && (await isAllocationUsedUp(reply));
       await reply.body?.cancel().catch(() => {});
       await release();
-      if (usedUp) return json(429, { error: ALLOCATION_USED_UP });
+      if (usedUp) {
+        noteCapHit(env, ctx, user, "allocation");
+        return json(429, { error: ALLOCATION_USED_UP });
+      }
       return json(reply.status === 429 ? 429 : 502, { error: `Workers AI returned HTTP ${reply.status}` });
     }
 

@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeAll, vi } from "vitest";
-import { ALLOWED_MODELS, UserUsage, createHandler, type Env, type WaitUntil } from "../worker/src/index.js";
+import { ALLOWED_MODELS, Demand, UserUsage, createHandler, type Env, type WaitUntil } from "../worker/src/index.js";
 import type { DurableObjectNamespaceLike } from "../worker/src/usage.js";
 import { ANSWER_MODELS } from "../src/generation/models.js";
 import { testSigner, TEST_PROJECT_ID } from "./helpers/tokens.js";
@@ -24,6 +24,20 @@ function fakeUsageNamespace(): { USAGE: DurableObjectNamespaceLike } {
         if (!objects.has(key)) objects.set(key, new UserUsage({ storage: { sql: memorySql() } }));
         const obj = objects.get(key)!;
         return { fetch: (input, init) => obj.fetch(new Request(input, init)) };
+      },
+    },
+  };
+}
+
+/** A DEMAND binding running the real Durable Object class over in-memory SQLite. */
+function fakeDemandNamespace(): { DEMAND: DurableObjectNamespaceLike } {
+  let obj: Demand | undefined;
+  return {
+    DEMAND: {
+      idFromName: (name) => name,
+      get: () => {
+        obj ??= new Demand({ storage: { sql: memorySql() } });
+        return { fetch: (input, init) => obj!.fetch(new Request(input, init)) };
       },
     },
   };
@@ -247,5 +261,76 @@ describe("answer proxy Worker", () => {
     const res = await call(handle, env({ CLOUDFLARE_API_TOKEN: "" }), { token: await signer.sign() });
     expect(res.status).toBe(500);
     expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe("demand ledger routes", () => {
+  const admin = (handle: ReturnType<typeof createHandler>, e: Env, secret?: string) =>
+    handle(new Request("https://proxy.example/admin/demand", { headers: secret ? { authorization: `Bearer ${secret}` } : {} }), e);
+  const interest = (handle: ReturnType<typeof createHandler>, e: Env, token?: string) =>
+    handle(new Request("https://proxy.example/interest", { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {} }), e);
+
+  test("/admin/demand needs ADMIN_TOKEN, and is off without one", async () => {
+    const { handle } = setup();
+    const e = env({ ...fakeDemandNamespace(), ADMIN_TOKEN: "admin-secret" });
+    expect((await admin(handle, e)).status).toBe(401);
+    expect((await admin(handle, e, "wrong")).status).toBe(401);
+    expect((await admin(handle, e, "admin-secret")).status).toBe(200);
+    expect((await admin(handle, env(fakeDemandNamespace()), "")).status).toBe(401);
+  });
+
+  test("/interest needs a sign-in and counts each user once, with their email", async () => {
+    const { handle } = setup();
+    const e = env({ ...fakeDemandNamespace(), ADMIN_TOKEN: "s" });
+    expect((await interest(handle, e)).status).toBe(401);
+    const token = await signer.sign({ sub: "user-one", email: "one@example.test" });
+    expect((await interest(handle, e, token)).status).toBe(200);
+    expect((await interest(handle, e, token)).status).toBe(200);
+    const body = (await (await admin(handle, e, "s")).json()) as Json;
+    expect(body.interested).toBe(1);
+    expect(body.list).toEqual([{ email: "one@example.test", at: "2026-11-25T10:00:00.000Z" }]);
+  });
+
+  test("a refusal at the user's limit is recorded once per user per day", async () => {
+    const clock = { t: Date.parse("2026-11-25T10:00:00Z") };
+    const { handle } = setup(undefined, clock);
+    const e = env({ ...fakeUsageNamespace(), ...fakeDemandNamespace(), USER_NEURON_LIMIT: "1", ADMIN_TOKEN: "s" });
+    const token = await signer.sign({ sub: "capped-user" });
+    const first = waiter();
+    expect((await call(handle, e, { token }, first)).status).toBe(200);
+    await first.done();
+    for (let i = 0; i < 3; i++) {
+      const ctx = waiter();
+      expect((await call(handle, e, { token }, ctx)).status).toBe(429);
+      await ctx.done();
+    }
+    const body = (await (await admin(handle, e, "s")).json()) as Json;
+    expect(body.capHitUsers7d).toBe(1);
+    expect(body.capHitUsers30d).toBe(1);
+  });
+});
+
+describe("DemandLedger counts", () => {
+  test("counts each user once, by window, and only cap-hit users who also asked", async () => {
+    const { DemandLedger } = await import("../worker/src/demand.js");
+    const ledger = new DemandLedger(memorySql());
+    const day = (d: string) => Date.parse(`${d}T12:00:00Z`);
+    const now = day("2026-12-21");
+
+    ledger.capHit("asha", "user", day("2026-12-20"));
+    ledger.capHit("asha", "user", day("2026-12-21")); // second day: still one user
+    ledger.capHit("ben", "allocation", day("2026-12-19"));
+    ledger.capHit("chen", "user", day("2026-11-30")); // inside 30 days, outside 7
+    ledger.capHit("dev", "user", day("2026-10-01")); // outside 30 days
+    ledger.interest("ben", "ben@example.com", day("2026-12-19"));
+    ledger.interest("dev", "dev@example.com", day("2026-10-01")); // asked, but hit the cap too long ago
+    ledger.interest("eve", "eve@example.com", day("2026-12-20")); // asked without ever hitting the cap
+
+    const s = ledger.summary(now);
+    expect(s.capHitUsers7d).toBe(2); // asha, ben
+    expect(s.capHitUsers30d).toBe(3); // asha, ben, chen
+    expect(s.interested).toBe(3); // ben, dev, eve
+    expect(s.interestedAfterCapHit30d).toBe(1); // ben only
+    expect(s.list.map((r) => r.email)).toEqual(["eve@example.com", "ben@example.com", "dev@example.com"]);
   });
 });
