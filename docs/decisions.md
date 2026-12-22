@@ -464,3 +464,15 @@ Readability pass (2026-12-20): the docs copy agentskills.io's type exactly, meas
 - **Relying on Cloudflare's own 4006 refusal.** Rejected: it caps only the free tier and does nothing if the account is ever moved to Workers Paid.
 
 **Manual steps (owner):** turn off Email/Password in the Firebase console; restrict the web API key to the Identity Toolkit and Token Service APIs; run `npx wrangler secret put CLOUDFLARE_ACCOUNT_ID` and redeploy the Worker; set a Cloudflare billing alert. Existing email/password users now get 403 on answers.
+
+## 2026-12-23 — Ollama runs from a CPU-only image
+
+**Decision:** `docker-compose.yml` uses `alpine/ollama:0.40.25`, pinned by digest, instead of `ollama/ollama:latest`. The health check is `ollama list`, because the image has no `bash`.
+
+**Why:** Ollama only makes embeddings here, on the CPU. The official image is a 3.5 GB download, mostly GPU libraries; this one is 47 MB. A first run drops from about 5.3 GB to about 1.9 GB. Tested against the official 0.31.2: vectors match (cosine at least 0.999999), and on 58 questions both scored Recall@1 55/58, Recall@3 58/58 and MRR 0.974. Existing indexes don't need rebuilding.
+
+**Trade-off:** It is a community build (alpine-docker) that copies the official binary, so updates are a deliberate step: change the tag and digest, then test again. It can't use a GPU.
+
+**Alternatives:**
+- **Stay on the official image.** Rejected: 3.5 GB of the download is for hardware support this setup doesn't turn on.
+- **Publish our own slim image.** Possible later if the community one stops being maintained.

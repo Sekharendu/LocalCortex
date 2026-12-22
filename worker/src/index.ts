@@ -26,10 +26,15 @@
  *
  * returns how many users hit a limit and how many asked (demand.ts). Each refusal at a limit is
  * also recorded there, once per user and day.
+ *
+ *   GET /visits            public
+ *
+ * returns the website's visits in the last 30 days, for its footer (visits.ts).
  */
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
 import { demandClient, type CapKind, type DemandClient } from "./demand.js";
 import { estimateCost, lastUsage, neuronCost, usageClient, type DurableObjectNamespaceLike, type UsageClient } from "./usage.js";
+import { VISIT_DAYS, visitsReader } from "./visits.js";
 
 export { UserUsage } from "./usage.js";
 export { Demand } from "./demand.js";
@@ -60,6 +65,10 @@ export interface Env {
   DEMAND?: DurableObjectNamespaceLike;
   /** Secret for GET /admin/demand: `npx wrangler secret put ADMIN_TOKEN`. Without it the route is off. */
   ADMIN_TOKEN?: string;
+  /** Secret for GET /visits: a second token with only Account Analytics: Read. Without it the route reports off. */
+  ANALYTICS_API_TOKEN?: string;
+  /** Secret for GET /visits: the website's site tag in Cloudflare Web Analytics. */
+  ANALYTICS_SITE_TAG?: string;
 }
 
 /** A reservation held on one ledger while a call runs. */
@@ -92,6 +101,9 @@ export const GLOBAL_LEDGER = "__all_users__";
 /** Sign-in providers whose users may ask for answers. Email/password and anonymous are refused. */
 const ANSWER_PROVIDERS = new Set(["google.com", "github.com"]);
 export const PROVIDER_REFUSED = "sign in with Google or GitHub";
+
+/** The only site whose pages may read /visits from a browser. */
+const SITE_ORIGIN = "https://localcortex.space";
 
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -152,6 +164,7 @@ export function createHandler(deps: HandlerDeps = {}) {
   const ledger = deps.usage ?? ((env: Env, user: string) => (env.USAGE ? usageClient(env.USAGE, user) : null));
   const limitOf = (env: Env) => positiveInt(env.USER_NEURON_LIMIT, 400);
   const globalLimitOf = (env: Env) => positiveInt(env.GLOBAL_NEURON_LIMIT, 9000);
+  const visits = visitsReader(upstream as typeof fetch);
   const demandOf = deps.demand ?? ((env: Env) => (env.DEMAND ? demandClient(env.DEMAND) : null));
 
   /** Records a refusal at a limit after the response is sent; a failure only loses the count. */
@@ -209,6 +222,15 @@ export function createHandler(deps: HandlerDeps = {}) {
   return async function handle(request: Request, env: Env, ctx?: WaitUntil): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") return json(200, { ok: true });
+
+    if (url.pathname === "/visits") {
+      const cors = { "access-control-allow-origin": SITE_ORIGIN };
+      if (request.method !== "GET") return json(405, { error: "method not allowed" }, { allow: "GET", ...cors });
+      if (!env.ANALYTICS_API_TOKEN || !env.ANALYTICS_SITE_TAG || !env.CLOUDFLARE_ACCOUNT_ID) return json(200, { enabled: false }, cors);
+      const count = await visits(env, now());
+      if (count === null) return json(503, { error: "visits are unavailable right now" }, cors);
+      return json(200, { enabled: true, visits: count, days: VISIT_DAYS }, { "cache-control": "public, max-age=3600", ...cors });
+    }
 
     if (url.pathname === "/usage") {
       if (request.method !== "GET") return json(405, { error: "method not allowed" }, { allow: "GET" });

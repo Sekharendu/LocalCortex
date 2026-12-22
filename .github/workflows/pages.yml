@@ -38,6 +38,8 @@ jobs:
         env:
           # Cloudflare Web Analytics site token (public). Unset = no analytics on the pages.
           VITE_CF_ANALYTICS_TOKEN: ${{ vars.CF_ANALYTICS_TOKEN }}
+          # The Worker's public /visits address (worker/README.md, step 5). Unset = no visit count in the footer.
+          VITE_VISITS_URL: ${{ vars.VISITS_URL }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: pages-dist

@@ -4,22 +4,45 @@ import { ODO_RAMP, SCRAMBLE_RAMP, reducedMotion, runDecode } from "../lib/glyphs
 import { gsap, useGSAP } from "../lib/gsap";
 
 /**
- * Label that scrambles through the glyph ramp on hover (ScrambleTextPlugin); its width is locked
- * first so nothing shifts. The hover tween is created through contextSafe so useGSAP reverts it on unmount.
+ * Label that scrambles through the glyph ramp when the link or button around it is hovered or
+ * focused, so the whole target reacts and not only the letters. Its width is locked for the run so
+ * nothing shifts, and a run always finishes: re-entering mid-way doesn't restart it.
  */
 export function Scramble({ text, className }: { text: string; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const { contextSafe } = useGSAP({ scope: ref });
-  const play = contextSafe(() => {
-    const el = ref.current;
-    if (!el || reducedMotion()) return;
-    el.style.width = `${el.getBoundingClientRect().width}px`;
-    gsap.to(el, { duration: 0.48, ease: "none", overwrite: true, scrambleText: { text, chars: SCRAMBLE_RAMP, revealDelay: 0.08, speed: 0.6 } });
-  });
+  useGSAP(
+    (_, contextSafe) => {
+      const el = ref.current;
+      const host = el?.closest<HTMLElement>("a, button") ?? el;
+      if (!el || !host || !contextSafe) return;
+      let tween: gsap.core.Tween | undefined;
+      const play = contextSafe(() => {
+        if (reducedMotion() || tween?.isActive()) return;
+        el.style.width = `${el.getBoundingClientRect().width}px`;
+        tween = gsap.to(el, {
+          duration: 0.48,
+          ease: "none",
+          scrambleText: { text, chars: SCRAMBLE_RAMP, revealDelay: 0.08, speed: 0.6 },
+          onComplete: () => void (el.style.width = ""),
+        });
+      });
+      const onFocus = () => host.matches(":focus-visible") && play();
+      host.addEventListener("pointerenter", play);
+      host.addEventListener("focus", onFocus);
+      return () => {
+        host.removeEventListener("pointerenter", play);
+        host.removeEventListener("focus", onFocus);
+      };
+    },
+    { scope: ref, dependencies: [text] },
+  );
   return (
-    <span ref={ref} className={`scramble ${className ?? ""}`} onMouseEnter={play} onFocus={play} aria-label={text}>
-      {text}
-    </span>
+    <>
+      <span ref={ref} className={`scramble ${className ?? ""}`} aria-hidden>
+        {text}
+      </span>
+      <span className="sr">{text}</span>
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { gsap, ScrollTrigger, useGSAP, MOTION } from "../lib/gsap";
 import { decodeFrame, reducedMotion } from "../lib/glyphs";
-import { links, newTab } from "../data/facts";
+import { links, newTab, VISITS_URL } from "../data/facts";
 
 // True when the site was built with Cloudflare Web Analytics (scripts/vite-cf-analytics.mjs), so the
 // memo below always says what the page really does.
@@ -9,6 +9,75 @@ const PAGE_ANALYTICS = /^[A-Za-z0-9]{16,64}$/.test(String(import.meta.env.VITE_C
 
 const LINE = "Your files stay yours. Only what an answer needs ever leaves, and only to write it.";
 const WORDS = LINE.split(" ");
+
+// One made-up page of a long handbook. `sent` marks the passage an answer to QUESTION would use.
+const QUESTION = "How many vacation days do I get per year?";
+const PAGE: { text: string; sent?: boolean; head?: boolean }[] = [
+  { text: "Remote work", head: true },
+  { text: "Employees may work remotely up to three days per week, with manager approval." },
+  { text: "Vacation policy", head: true, sent: true },
+  {
+    text: "Full-time employees accrue 15 days of paid vacation per year during their first five years of service. After five years, the accrual rate increases to 20 days per year.",
+    sent: true,
+  },
+  { text: "Parental leave", head: true },
+  { text: "New parents are eligible for 12 weeks of paid leave, taken within the first year." },
+  { text: "Final pay", head: true },
+  { text: "Final paychecks are issued within three business days of the last day worked." },
+];
+
+/** The same page twice: as you see it, and with every line that is never sent blacked out. */
+function DataPage({ lit }: { lit: boolean }) {
+  // Follows the scroll (the page blacks out as the line above lights up) until someone uses the switch.
+  const [picked, setPicked] = useState<"you" | "cloud" | null>(null);
+  const cloud = (picked ?? (lit ? "cloud" : "you")) === "cloud";
+  return (
+    <figure className="page" data-view={cloud ? "cloud" : "you"} aria-label="What is sent to write an answer">
+      <div className="page-switch" role="group" aria-label="Choose a view of the page">
+        <button type="button" aria-pressed={!cloud} onClick={() => setPicked("you")}>
+          What you see
+        </button>
+        <button type="button" aria-pressed={cloud} onClick={() => setPicked("cloud")}>
+          What Cloudflare sees
+        </button>
+      </div>
+      <div className="page-sheet">
+        <p className="page-file">
+          <Line sent={false} cloud={cloud}>
+            employee-handbook.pdf · page 12 of 84
+          </Line>
+        </p>
+        {PAGE.map((l) => (
+          <p key={l.text} className={l.head ? "page-h" : undefined}>
+            <Line sent={!!l.sent} cloud={cloud}>
+              {l.text}
+            </Line>
+          </p>
+        ))}
+      </div>
+      <figcaption>
+        <p className="page-q">
+          <span>also sent</span> “{QUESTION}” and the last few messages of the chat
+        </p>
+        <p>
+          Example page. Each answer sends up to 10 passages, so a very short file could be sent almost whole.
+        </p>
+      </figcaption>
+    </figure>
+  );
+}
+
+function Line({ sent, cloud, children }: { sent: boolean; cloud: boolean; children: ReactNode }) {
+  if (sent) return <span className="ln ln-sent">{children}</span>;
+  return (
+    <>
+      <span className="ln ln-kept" aria-hidden={cloud}>
+        {children}
+      </span>
+      {cloud ? <span className="sr">Not sent.</span> : null}
+    </>
+  );
+}
 
 /** Pinned: one word lights per scroll step, the word at the front scrambles. */
 export function Manifesto() {
@@ -63,36 +132,17 @@ export function Manifesto() {
             </span>
           ))}
         </p>
-        <aside className="memo">
-          <div className="memo-head">
-            <div>
-              <div className="memo-k">[ WHERE YOUR DATA GOES ]</div>
-              <p className="memo-lead">Five steps on your machine, one in the cloud.</p>
-            </div>
-            <a href={links.architecture} {...newTab(links.architecture)}>
-              Architecture →
-            </a>
-          </div>
-          <div className="memo-rows">
+        <DataPage lit={n > WORDS.length / 2} />
+        <div className="memo-rows">
           <div className="memo-row">
             <b>Stays on your machine</b>
-            <p>
-              Your files, the search index and your chats live in Ollama, Qdrant and Postgres, running in Docker beside the
-              app. They stay private to you.
-            </p>
-          </div>
-          <div className="memo-row">
-            <b>Sent to write the answer</b>
-            <p>
-              The question, the passages chosen for it (sometimes a whole small document) and the recent turns of the chat go
-              to Cloudflare Workers AI, which also rewrites follow-up questions.
-            </p>
+            <p>Your files, the search index and your chats, in Docker beside the app.</p>
           </div>
           <div className="memo-row">
             <b>Not used for training</b>
             <p>
-              LocalCortex trains nothing on your data. Cloudflare says it does not use content processed by Workers AI to train
-              AI models.{" "}
+              LocalCortex trains nothing on your data. Cloudflare says it does not train AI models on what Workers AI
+              processes.{" "}
               <a href={links.cloudflareData} {...newTab(links.cloudflareData)}>
                 Cloudflare's data usage ↗
               </a>
@@ -102,11 +152,14 @@ export function Manifesto() {
             <b>Your account</b>
             <p>
               Sign-in only proves who you are: it knows your email, never your files or chats. If you ask to hear about more
-              usage, your email is kept for that one message. {PAGE_ANALYTICS ? "This page counts visits without cookies or personal data; the app sends no analytics." : "Neither the app nor this page sends analytics."}
+              usage, your email is kept for that one message. {PAGE_ANALYTICS ? "This page counts visits without cookies or personal data; the app sends no analytics." : "Neither the app nor this page sends analytics."}{" "}
+              {VISITS_URL && "The footer asks LocalCortex's Worker for the visit total. "}
+              <a href={links.architecture} {...newTab(links.architecture)}>
+                Architecture →
+              </a>
             </p>
           </div>
-          </div>
-        </aside>
+        </div>
       </div>
     </section>
   );

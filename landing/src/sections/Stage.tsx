@@ -60,6 +60,8 @@ const RELEASE_SPREAD = 0.28;
 const FLIGHT = 0.24;
 const POUR_END = RELEASE_AT + RELEASE_SPREAD + FLIGHT;
 const liftAt = (p: number) => easeInOut(clamp((p - 0.14) / 0.46));
+/** Share of the pinned scroll at which the lifting sheet has cleared the nav bar (where liftAt is about 0.97). */
+export const NAV_DARK_FROM = 0.51;
 
 function tileRect(t: Tile, plot: DOMRect | { x: number; y: number; width: number; height: number }) {
   const binW = plot.width / BINS;

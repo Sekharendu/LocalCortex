@@ -386,3 +386,69 @@ describe("DemandLedger counts", () => {
     expect(s.list.map((r) => r.email)).toEqual(["eve@example.com", "ben@example.com", "dev@example.com"]);
   });
 });
+
+describe("GET /visits", () => {
+  const ON = { ANALYTICS_API_TOKEN: "analytics-secret", ANALYTICS_SITE_TAG: "site-tag" };
+  const get = (handle: ReturnType<typeof createHandler>, e: Env, method = "GET") =>
+    handle(new Request("https://proxy.example/visits", { method }), e);
+  const reply = (visits: number) => () =>
+    Response.json({ data: { viewer: { accounts: [{ visits: [{ sum: { visits } }] }] } }, errors: null });
+
+  test("returns the 30-day count to the website, using its own token", async () => {
+    const { handle, upstream } = setup(reply(1204));
+    const res = await get(handle, env(ON));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ enabled: true, visits: 1204, days: 30 });
+    expect(res.headers.get("access-control-allow-origin")).toBe("https://localcortex.space");
+    const [url, init] = upstream.mock.calls[0];
+    expect(url).toBe("https://api.cloudflare.com/client/v4/graphql");
+    expect((init!.headers as Record<string, string>).authorization).toBe("Bearer analytics-secret");
+    expect(JSON.parse(String(init!.body)).variables).toEqual({
+      account: ACCOUNT,
+      site: "site-tag",
+      from: "2026-10-26T10:00:00.000Z",
+      to: "2026-11-25T10:00:00.000Z",
+    });
+  });
+
+  test("asks Cloudflare at most once an hour", async () => {
+    const clock = { t: Date.parse("2026-11-25T10:00:00Z") };
+    const { handle, upstream } = setup(reply(600), clock);
+    await Promise.all([get(handle, env(ON)), get(handle, env(ON))]);
+    clock.t += 59 * 60_000;
+    await get(handle, env(ON));
+    expect(upstream).toHaveBeenCalledTimes(1);
+    clock.t += 2 * 60_000;
+    await get(handle, env(ON));
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  test("a failure gives no upstream detail and is retried after five minutes, not on every request", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const clock = { t: Date.parse("2026-11-25T10:00:00Z") };
+    const { handle, upstream } = setup(() => Response.json({ data: null, errors: [{ message: `no access to ${ACCOUNT}` }] }), clock);
+    const res = await get(handle, env(ON));
+    expect(res.status).toBe(503);
+    expect(await res.text()).not.toContain(ACCOUNT);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(ACCOUNT);
+    clock.t += 4 * 60_000;
+    await get(handle, env(ON));
+    expect(upstream).toHaveBeenCalledTimes(1);
+    clock.t += 2 * 60_000;
+    await get(handle, env(ON));
+    expect(upstream).toHaveBeenCalledTimes(2);
+    log.mockRestore();
+  });
+
+  test("no visits yet counts as zero", async () => {
+    const { handle } = setup(() => Response.json({ data: { viewer: { accounts: [{ visits: [] }] } } }));
+    expect(await (await get(handle, env(ON))).json()).toMatchObject({ visits: 0 });
+  });
+
+  test("is off without its secrets, and only answers GET", async () => {
+    const { handle, upstream } = setup(reply(1));
+    expect(await (await get(handle, env())).json()).toEqual({ enabled: false });
+    expect((await get(handle, env(ON), "POST")).status).toBe(405);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+});

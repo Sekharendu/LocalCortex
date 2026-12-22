@@ -40,7 +40,7 @@ docker compose --profile app up -d --build
 This starts Qdrant, Ollama and Postgres, pulls the `nomic-embed-text` embedding model, downloads the reranker model, applies the database migrations and serves the app on [http://localhost:8080](http://localhost:8080).
 
 <Callout>
-The first run downloads the int8 bge-reranker-v2-m3 model (about 570 MB) into a Docker volume, once. Until it is there, answers still work but use the plain search order.
+The first run downloads about 2 GB, once: the embedding model (274 MB), the reranker (about 570 MB), the container images and the app's packages. The app starts when the models are ready.
 </Callout>
 
 </Step>

@@ -5,6 +5,15 @@
 export const DOCS = "/docs";
 export const GITHUB = "https://github.com/Sekharendu/LocalCortex";
 
+export const CONTACT = {
+  linkedin: "https://www.linkedin.com/in/sekharendu-dey/",
+  x: "https://x.com/sekharenducodes",
+  bug: `${GITHUB}/issues/new`,
+};
+
+// The Worker's public /visits address, set when the site is built (worker/README.md, step 5). Empty = no visit count.
+export const VISITS_URL = String(import.meta.env.VITE_VISITS_URL ?? "").trim();
+
 /** Off-site links open in a new tab; the docs open in this one. */
 export const newTab = (href: string) =>
   /^https?:/.test(href) ? { target: "_blank", rel: "noreferrer" } : {};
@@ -39,6 +48,7 @@ export const models = [
 // "Right" is a rough automatic grade, not a hand check.
 export const fullRun = {
   date: "Dec 10, 2026",
+  files: 739, // 250 QASPER files + 489 distinct PDFs in eval/ragbench-20261115/dev.jsonl and test.jsonl
   questions: 1676,
   sets: "QASPER (871) + RAGBench ordinary PDFs (805)",
   rows: [
@@ -47,6 +57,11 @@ export const fullRun = {
     { model: "Granite 4.0 Micro", right: 881, graded: 1674, pct: 53, withChunkPct: 58, seconds: 2.7, refusedPct: 22.3 },
   ],
 };
+
+// eval/full-model-run-20261123/topk.md: the shipped "blend" order, R@10 over all 1,580 questions that
+// have a labelled passage. The held-out questions were never used to tune the search:
+// 401 of 471 with the passage in the top 10, eval/final-test-20261117/README.md.
+export const passageFound = { pct: 84, top: 10, questions: 1580, heldOut: { questions: 471, pct: 85 } };
 
 // AGENTS.md / docs measuring-quality.mdx — the first version, answering with local llama3 on CPU.
 export const v1 = {

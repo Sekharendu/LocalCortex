@@ -19,17 +19,17 @@ services:
     restart: unless-stopped
 
   ollama:
-    image: ollama/ollama:latest
+    # Community CPU-only build of the official Ollama binary: 47 MB instead of 3.5 GB, because
+    # it leaves out the GPU libraries this setup never uses. Pinned to the version tested.
+    image: alpine/ollama:0.40.25@sha256:7de3b6f4ff618a6002504219c42baa6155ea774793635577b77daf31f76a294a
     container_name: local-rag-ollama
     ports:
       - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
-      # Probes "/" which Ollama responds to with "Ollama is running" (200).
-      test:
-        - "CMD-SHELL"
-        - "bash -c 'exec 3<>/dev/tcp/localhost/11434 && echo -e \"GET / HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\" >&3 && cat <&3 | head -1 | grep -q 200' || exit 1"
+      # Asks the server for its model list; this image has no bash or curl.
+      test: ["CMD", "ollama", "list"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -67,7 +67,7 @@ services:
 
   models:
     # One-shot: pulls the embedding model into the ollama volume (skipped quickly once present).
-    image: ollama/ollama:latest
+    image: alpine/ollama:0.40.25@sha256:7de3b6f4ff618a6002504219c42baa6155ea774793635577b77daf31f76a294a
     profiles: [app]
     environment:
       OLLAMA_HOST: http://ollama:11434
@@ -138,7 +138,7 @@ services:
     build: { context: ., target: web }
     profiles: [app]
     ports:
-      # Localhost only: the app has no login, so it isn't exposed to the network.
+      # Localhost only, so the app isn't exposed to the network.
       - "127.0.0.1:8080:80"
     depends_on:
       - api

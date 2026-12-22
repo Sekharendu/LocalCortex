@@ -27,6 +27,14 @@ export function startSmoothScroll() {
 export function scrollToId(id: string) {
   const el = document.getElementById(id);
   if (!el) return;
+  // The instrument sits inside the pinned hero, uncovered part-way through its scroll.
+  const stage = el.closest<HTMLElement>(".stage:not(.stage-static)");
+  if (stage && stage !== el) {
+    const top = stage.getBoundingClientRect().top + window.scrollY + (stage.offsetHeight - window.innerHeight) * 0.62;
+    if (lenis) lenis.scrollTo(top, { duration: 1.4 });
+    else window.scrollTo({ top, behavior: reducedMotion() ? "auto" : "smooth" });
+    return;
+  }
   if (lenis) lenis.scrollTo(el, { offset: 0, duration: 1.4 });
   else el.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
 }

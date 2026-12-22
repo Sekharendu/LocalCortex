@@ -105,6 +105,26 @@ and files created before accounts existed; later accounts start empty.
 Firebase console → **Authentication → Users** lists every account with its creation date and last
 sign-in. The local Postgres `users` table only knows who signed in on that machine.
 
+## 5. Show the visit count (optional)
+
+`GET https://<worker>/visits` returns the website's visits in the last 30 days, read from Cloudflare Web
+Analytics. The site's footer shows it from 500 visits up. Without the two secrets the route answers
+`{"enabled":false}` and the footer shows nothing.
+
+1. Cloudflare dashboard → Manage account → **Account API tokens** → Create Token → Custom token. Give it one
+   permission: **Account / Account Analytics / Read**. Keep it separate from the answer token.
+2. Find the site tag: Web Analytics → the site → the `siteTag` value in the page's address. It is not the
+   token in the page's snippet.
+3. From `worker/`:
+
+   ```powershell
+   npx wrangler secret put ANALYTICS_API_TOKEN
+   npx wrangler secret put ANALYTICS_SITE_TAG
+   npx wrangler deploy
+   ```
+4. GitHub → repository Settings → Secrets and variables → Actions → **Variables**: add `VISITS_URL` =
+   `https://<worker>/visits`, then run the Website workflow again.
+
 ## Not covered yet
 
 - The MCP server works only with login off.

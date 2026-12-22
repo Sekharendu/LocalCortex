@@ -67,7 +67,7 @@ Follow-ups that point back ("what about part-timers?") are first rewritten into 
 
 ## Quick start
 
-**You need** Docker with Compose v2, internet access, and a Google or GitHub account to sign in. No Cloudflare account or API token: answers go through the hosted LocalCortex service. Only nomic-embed-text is downloaded (roughly 274 MB), plus application/infrastructure images.
+**You need** Docker with Compose v2, internet access, and a Google or GitHub account to sign in. No Cloudflare account or API token: answers go through the hosted LocalCortex service. The first run downloads about 2 GB, once: the embedding model (274 MB), the reranker (about 570 MB), the container images and the app's packages.
 
 Nothing to configure: sign-in and answers use the hosted service's public settings in `src/hosted.ts`. `CLOUDFLARE_PROXY_URL`, `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` override them if you run your own Worker. Optional `CLOUDFLARE_GEN_TIMEOUT_MS` defaults to `180000`.
 

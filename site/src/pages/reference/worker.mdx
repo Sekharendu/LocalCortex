@@ -40,6 +40,7 @@ What users see is on [Accounts & usage](/accounts#your-usage-budget).
 | `POST /ai/run/<model>` | The Workers AI reply for one of the three models, streamed. Needs a Firebase ID token. |
 | `POST /interest` | Records that the caller wants to hear about a paid plan, with the email on their token. Once per user. Needs a Firebase ID token. |
 | `GET /admin/demand` | For the operator: users who hit a limit in the last 7 and 30 days, how many asked to be notified, and their emails. Needs the `ADMIN_TOKEN` secret; off without it. |
+| `GET /visits` | Public. The website's visits in the last 30 days, from Cloudflare Web Analytics. Off without its two secrets. |
 
 Each refusal at a limit (yours or the account-wide one) is also recorded once per user and UTC day, in the `Demand` Durable Object. It holds user IDs, days and the emails of users who asked. No questions, answers or files.
 
@@ -54,7 +55,7 @@ These are Worker vars in `wrangler.toml`. None of them is secret.
 | `GLOBAL_NEURON_LIMIT` | `9000` | Neurons for all users together in any 24 hours. |
 | `MAX_OUTPUT_TOKENS` | `1024` | Highest `max_tokens` a request may ask for. |
 
-Two secrets are required, set with `wrangler secret put`: `CLOUDFLARE_ACCOUNT_ID`, the account that runs Workers AI, and `CLOUDFLARE_API_TOKEN`, which needs only the Workers AI: Read permission. `ADMIN_TOKEN` is optional: any long random string, needed only to read `GET /admin/demand`.
+Two secrets are required, set with `wrangler secret put`: `CLOUDFLARE_ACCOUNT_ID`, the account that runs Workers AI, and `CLOUDFLARE_API_TOKEN`, which needs only the Workers AI: Read permission. `ADMIN_TOKEN` is optional: any long random string, needed only to read `GET /admin/demand`. `ANALYTICS_API_TOKEN` (Account Analytics: Read) and `ANALYTICS_SITE_TAG` are optional too, and turn on `GET /visits`.
 
 ## Deploying your own
 

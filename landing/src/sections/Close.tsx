@@ -1,12 +1,16 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useGSAP } from "../lib/gsap";
 import { useInView } from "motion/react";
 import { Scramble, Typewriter } from "../components/Text";
 import { StarMark } from "../components/Logo";
-import { DOCS, GITHUB, links, newTab } from "../data/facts";
+import { CONTACT, DOCS, GITHUB, links, newTab, VISITS_URL } from "../data/facts";
 import { runDecode } from "../lib/glyphs";
 
-const CMD = "docker compose --profile app up -d";
+const COMMANDS = [
+  "git clone https://github.com/Sekharendu/LocalCortex.git",
+  "cd LocalCortex",
+  "docker compose --profile app up -d",
+];
 
 export function Close() {
   return (
@@ -15,7 +19,7 @@ export function Close() {
         <div>
           <div className="label-dark">[ RUN IT ]</div>
           <h2 className="display">
-            One command, <span className="grad-text">then open localhost:8080.</span>
+            Three lines, <span className="grad-text">then open localhost:8080.</span>
           </h2>
           <div className="term">
             <div className="term-bar">
@@ -23,12 +27,18 @@ export function Close() {
               <i />
               <i />
               <span>terminal</span>
+              <CopyButton text={COMMANDS.join("\n")} />
             </div>
             <div className="term-body">
-              <span className="term-prompt">&gt;</span> <Typewriter text={CMD} />
+              {COMMANDS.map((c, i) => (
+                <div key={c}>
+                  <span className="term-prompt">&gt;</span>{" "}
+                  {i === COMMANDS.length - 1 ? <Typewriter text={c} /> : c}
+                </div>
+              ))}
             </div>
           </div>
-          <p className="close-note">Needs Docker with Compose v2. Answers run on LocalCortex's hosted Cloudflare account, so there's no token to set up: just sign in. The embedding model (about 274 MB) and the reranker (about 570 MB) download once; after that your files are handled offline, and only answers need the internet.</p>
+          <p className="close-note">Needs Docker with Compose v2. Answers run on LocalCortex's hosted Cloudflare account, so there's no token to set up: just sign in. The first run downloads about 2 GB, once; after that your files are handled offline, and only answers need the internet.</p>
         </div>
         <a className="round-cta" href={links.quickstart} {...newTab(links.quickstart)}>
           <StarMark size={22} />
@@ -40,22 +50,106 @@ export function Close() {
       <footer className="wrap foot">
         <span className="foot-left">
           <span>MIT © 2026 Sekharendu Dey</span>
+          <Visits />
           <span className="foot-credit">Design inspired by Parsewave</span>
         </span>
         <nav>
           <a href={DOCS} {...newTab(DOCS)}>
             <Scramble text="Docs" />
           </a>
-          <a href={GITHUB} {...newTab(GITHUB)}>
-            <Scramble text="GitHub" />
-          </a>
           <a href={links.api} {...newTab(links.api)}>
             <Scramble text="API" />
           </a>
+          <a href={GITHUB} {...newTab(GITHUB)}>
+            <Scramble text="GitHub" />
+          </a>
+          <Contact />
         </nav>
       </footer>
       <Endmark />
     </section>
+  );
+}
+
+const SHOW_VISITS_FROM = 500;
+
+/** "1,204 visits in the last 30 days", once there are enough to be worth saying. Shows nothing on any failure. */
+function Visits() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (!VISITS_URL) return;
+    const stop = new AbortController();
+    fetch(VISITS_URL, { signal: stop.signal, credentials: "omit" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { visits?: unknown; days?: unknown } | null) => {
+        if (typeof d?.visits !== "number" || typeof d.days !== "number" || d.visits < SHOW_VISITS_FROM) return;
+        setText(`${d.visits.toLocaleString("en-US")} visits in the last ${d.days} days`);
+      })
+      .catch(() => {});
+    return () => stop.abort();
+  }, []);
+  return text ? <span>{text}</span> : null;
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [state, setState] = useState<"copy" | "copied" | "copy failed">("copy");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("copy failed");
+    }
+    setTimeout(() => setState("copy"), 1800);
+  };
+  return (
+    <button type="button" className="term-copy" onClick={copy} aria-live="polite">
+      {state}
+    </button>
+  );
+}
+
+/** Footer panel with the ways to reach the author. Closes on Escape, or when focus or a click goes elsewhere. */
+function Contact() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("focusin", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("focusin", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="contact">
+      <button ref={button} type="button" aria-expanded={open} aria-controls="contact" onClick={() => setOpen(!open)}>
+        <Scramble text="Contact" />
+      </button>
+      <div id="contact" className="contact-panel" hidden={!open}>
+        <a href={CONTACT.linkedin} {...newTab(CONTACT.linkedin)}>
+          <span>LinkedIn</span> sekharendu-dey ↗
+        </a>
+        <a href={CONTACT.x} {...newTab(CONTACT.x)}>
+          <span>X</span> @sekharenducodes ↗
+        </a>
+        <a href={CONTACT.bug} {...newTab(CONTACT.bug)}>
+          <span>Found a bug?</span> Open an issue ↗
+        </a>
+      </div>
+    </div>
   );
 }
 
