@@ -1,27 +1,55 @@
-Find the symptom you're seeing, then try the fix. Most problems come from a container that isn't running or a model that hasn't been downloaded yet.
+Find the symptom you're seeing, then try the fix. Most problems come from a container that isn't running, a missing model, or a sign-in setting.
+
+## Usage and answer limits
+
+Answers come from Cloudflare through the [Worker](/reference/worker), which keeps a usage budget for each user. When an answer is refused, the app shows a plain sentence instead of the HTTP details.
+
+| What the app says | What it means | What to do |
+|---|---|---|
+| "Your 24-hour usage limit is used up. Usage in the sidebar shows when it frees up." | You've spent your 400 neurons for the last 24 hours (the Worker returned 429 "usage limit reached"). | Wait. Open the usage meter under the message box to see when your oldest answers stop counting. Granite costs the least per answer. |
+| "Today's free answer allowance is used up for everyone. Answers resume once it frees up, within 24 hours." | Cloudflare's free daily allocation for the whole account ran out (Cloudflare error 4006). Evaluation runs draw from it too. | Wait. Nothing on your side can fix it. |
+| "Cloudflare is busy right now. Try again shortly." | Workers AI returned 429 for another reason. | Ask again in a moment. |
+| An answer ends with "LocalCortex proxy unreachable" | The local API couldn't reach the Worker. | Check your internet connection and `CLOUDFLARE_PROXY_URL`. The Worker's `GET /health` should return `{"ok":true}`. |
+| "… returned HTTP 401 (sign in again)" | Your sign-in expired before the answer was sent. | Sign out and in again. |
+| "… returned HTTP 503" | The Worker couldn't check your usage, so it refused rather than answer unmetered. | Try again shortly. |
+
+The usage meter is described on [Accounts & usage](/accounts#the-usage-meter).
+
+## Signing in
+
+| Symptom | Cause and fix |
+|---|---|
+| The app opens with no sign-in screen | Login is off: `FIREBASE_PROJECT_ID` isn't set. With login on, the API logs `(login on)` when it starts. |
+| The API won't start: "FIREBASE_PROJECT_ID is set but FIREBASE_API_KEY is not" | Set both. The web API key is public by design. |
+| "The browser blocked the sign-in window. Allow popups for this page and try again." | Google and GitHub sign-in open a popup. Allow popups for the app's address. |
+| "This sign-in method is turned off for this project" | Enable the provider in the Firebase console, under Authentication → Sign-in method. |
+| "That email already has an account with another sign-in method. Use that one." | One email can have one sign-in method. Sign in the way you first did. |
+| "This address isn't allowed to sign in" | Add the address under Authentication → Settings → Authorized domains. `localhost` is there by default. |
+| API calls return `401 {"error":"sign in required"}` | The request had no Firebase ID token. Send `Authorization: Bearer <token>`. |
+| API calls return `401 {"error":"session expired or invalid; sign in again"}` | The token expired or belongs to another project. Sign in again. |
 
 ## In the app
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| The first answer takes much longer than the rest | The model is loaded into memory on first use | Normal. Later answers are faster; a typical answer takes about 50 seconds on a CPU. |
-| The app says it couldn't find the answer, but it's in your document | The question uses different words than the document, or the PDF was uploaded before line breaks were kept | Rephrase with the document's own words. Re-upload PDFs added before the line-break fix. |
-| An answer ends with `[generation error: …]` | Ollama stopped while answering, often because Docker ran out of memory | Ask again. On long sessions, give Docker more memory. |
-| The same document appears twice | It was uploaded twice (uploads add a new copy) | Delete one copy in the Documents panel. |
-| The Documents panel lists files the answers don't use, or misses some | `data/documents.json` no longer matches Qdrant | Run `npx tsx scripts/reconcile-documents.ts` to see the differences, then again with `--apply`. |
+| Answers work, but the API logs `[rerank] local reranker unavailable, using search order: …` | The reranker model isn't where `RERANK_MODEL_DIR` points. The full message is "Local reranker model not found in &lt;dir&gt; (expected onnx/model_int8.onnx; set RERANK_MODEL_DIR)". | Point `RERANK_MODEL_DIR` at the bge-reranker-v2-m3 folder. Docker's `app` profile downloads it for you. Until then, answers use the search order. |
+| The app says it couldn't find the answer, but it's in your file | The question uses different words than the file, or the file is in another Space | Rephrase with the file's own words, and check you're in the right Space. |
+| The same file appears twice | It was uploaded twice (uploads add a new copy) | Delete one copy in the Files panel. |
+| The Files panel lists files the answers don't use, or misses some | `data/documents.json` no longer matches Qdrant | Run `npx tsx scripts/reconcile-documents.ts` to see the differences, then again with `--apply`. |
 
 ## Setup
 
 | Symptom | Cause and fix |
 |---|---|
-| `curl localhost:3000/health` can't connect | The API isn't running. Start it with `pnpm dev` in a separate terminal. |
+| `curl localhost:3000/health` can't connect | The API isn't running. Start it with `pnpm dev` in a separate terminal, or `docker compose --profile app up -d`. |
 | `/health` shows `"ollama": false` | The Ollama container is down or still starting. Check with `docker compose ps`, start it with `docker compose up -d ollama`. |
 | `/health` shows `"qdrant": false` | The Qdrant container is down or still starting. Check with `docker compose ps`, start it with `docker compose up -d qdrant`. |
 | `/health` shows `"postgres": false`, or chats return `503` | The Postgres container is down. Start it with `docker compose up -d postgres`. |
-| Chats return `500 relation "conversations" does not exist` | The database tables haven't been created. Run `pnpm db:migrate`. |
+| Chats return `500 relation "…" does not exist` | The database tables haven't been created. Run `pnpm db:migrate`. |
 | Uploads fail with `Failed to reach Ollama embed endpoint` | The embedding model isn't downloaded. Run `docker exec -it local-rag-ollama ollama pull nomic-embed-text`. |
-| Questions fail with a Cloudflare generation error | Set backend `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`, verify Workers AI permissions and internet access. `/health` checks local services only. |
-| `Embedding dimension mismatch: expected 768, got N` | `OLLAMA_EMBED_MODEL` was changed without `OLLAMA_EMBED_DIM`. Set **both**, then re-upload your documents. |
-| Models and documents are gone after `docker compose down -v` | `-v` deletes the Docker volumes. Pull the models again and re-upload your documents. Next time, use `docker compose down` without `-v`. |
+| Answers fail with "answers need a Google or GitHub sign-in" | You signed in another way. Sign out and continue with Google or GitHub. |
+| Answers fail with "LocalCortex proxy returned HTTP …" | The hosted answer service couldn't be reached, or `CLOUDFLARE_PROXY_URL` points somewhere wrong. Unset it to use the hosted service. `/health` checks local services only. |
+| `Embedding dimension mismatch: expected 768, got N` | `OLLAMA_EMBED_MODEL` was changed without `OLLAMA_EMBED_DIM`. Set **both**, then re-upload your files. |
+| Models and files are gone after `docker compose down -v` | `-v` deletes the Docker volumes. Pull the models again and re-upload your files. Next time, use `docker compose down` without `-v`. |
 
 See the [HTTP API reference](/reference/api) and [Configuration](/reference/configuration) for the routes and variables mentioned here.

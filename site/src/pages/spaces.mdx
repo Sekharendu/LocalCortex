@@ -1,0 +1,32 @@
+import { Callout } from "../components/Callout";
+
+## What a Space is
+
+A Space holds files and any number of chats. A chat's questions only search the files in its own Space, so answers about your lease never draw on a research paper in another Space. A file belongs to one Space, and chats can't move between Spaces.
+
+Every account has a General Space. Files and chats from before Spaces existed were moved into it, and files sent to the older routes without a Space (`POST /ingest`, a new chat with no Space) land there too.
+
+## Working with Spaces
+
+- **Create** a Space from the sidebar, then start a chat in it with New chat.
+- **Rename** it from the Space's menu (Rename Space). Names can be up to 80 characters.
+- **Add files** with the + button in the message box, or from Files in &lt;Space&gt;, opened with the Files button at the bottom of the sidebar. Files are indexed one at a time, up to 50 MB each.
+- **Delete a file** from the Files panel. It is removed from the list and from search.
+
+If a Space has no files yet you can still chat, but a new chat shows: "This Space has no files yet, so answers have nothing to draw on. Add some with + to get started." Without files every question is refused.
+
+## Deleting a Space
+
+**Delete Space** first shows what will go: the Space's name with how many chats and files it holds, and that the files are removed from search too. Confirming deletes the chats, the files and their chunks in the search index.
+
+If the search index can't be cleaned up, nothing is deleted: the API answers `502 Vector store delete failed; space kept` and the Space stays as it was.
+
+## How it's stored
+
+There is one Qdrant collection for all Spaces. Every chunk carries a `spaceId` field with a keyword index, and every search and file listing for a Space filters on it. Spaces and chats live in Postgres (migration `002_spaces.sql`); deleting a Space cascades to its chats. The file catalog stays in a JSON file (`DOC_STORE_PATH`), each entry tagged with its Space.
+
+With [accounts](/accounts) on, each user sees only their own Spaces. The first account to sign in on a machine takes over the Spaces, chats and files created before accounts existed; later accounts start with their own empty General Space.
+
+<Callout>
+**Known limit.** Hybrid search counts how rare a keyword is (its IDF) over the whole collection, not per Space. A word that is common in one Space but rare overall can count for a little more than it should. The rank-based fusion (dense weighted 2:1) and the relevance gate, which uses only the dense score, limit the effect. See [Retrieval](/how-it-works/retrieval).
+</Callout>

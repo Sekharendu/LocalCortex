@@ -2,7 +2,8 @@ import { NavLink } from "react-router-dom";
 import { nav, type NavGroup } from "../nav";
 
 // Guides ("User guide") contain groups ("How it works"), groups contain page
-// links. Each level is styled differently in global.css.
+// links. Group names aren't shown (a gap separates groups) but stay as list labels
+// for screen readers.
 const sections = nav.reduce<{ label: NavGroup["section"]; groups: NavGroup[] }[]>((acc, g) => {
   const last = acc[acc.length - 1];
   if (last && last.label === g.section) last.groups.push(g);
@@ -18,8 +19,7 @@ export default function Sidebar({ open, onNavigate }: { open: boolean; onNavigat
           <div className="sidebar-section-label">{section.label}</div>
           {section.groups.map((group) => (
             <div className="sidebar-group" key={group.label}>
-              <div className="sidebar-group-label">{group.label}</div>
-              <ul>
+              <ul aria-label={group.label}>
                 {group.pages.map((page) => (
                   <li key={page.path}>
                     <NavLink

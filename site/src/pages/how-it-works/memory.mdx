@@ -2,22 +2,22 @@ import { Measured } from "../../components/Measured";
 
 In a real conversation you don't repeat yourself: after asking about someone, you ask "what about her projects?". That's easy for a person and hard for a search engine, because "her projects" on its own doesn't say whose. This page explains how LocalCortex handles follow-up questions.
 
-The measurements on this page are historical V1 llama3 results. The Cloudflare rewrite path keeps these guardrails but has not been quality-evaluated. Relevant rewrite and answering inputs are sent to Cloudflare.
+The measurements on this page are historical V1 results with local llama3. In V2 the rewrite runs on Cloudflare with the default answer model (Gemma 4 26B unless `GENERATION_MODEL` says otherwise) and keeps the same guardrails, but it has not been re-measured. The rewrite sends recent chat turns to Cloudflare.
 
 ## The conversation the model sees
 
-Along with the passages from your documents, the model is shown the **last 6 messages** of the chat (long answers are shortened to 800 characters). That's what lets it understand "her" or "that policy" when it writes the answer.
+Along with the passages from your documents, the model is shown the last 6 messages of the chat (long answers are shortened to 800 characters). That's what lets it understand "her" or "that policy" when it writes the answer.
 
 Two exceptions:
 
-- If the search found nothing relevant, the history is **left out** and the model gets the plain "I couldn't find it" prompt. Otherwise an off-topic question could get an answer spun from the earlier conversation.
-- Answers that were stopped halfway or failed are shown in the chat but **never** sent back to the model.
+- If the search found nothing relevant, the history is left out and the model gets the plain "I couldn't find it" prompt. Otherwise an off-topic question could get an answer spun from the earlier conversation.
+- Answers that were stopped halfway or failed are shown in the chat but never sent back to the model.
 
 ## Step 1: does the question refer back?
 
 Before searching, LocalCortex checks the question with a simple word check. No AI is involved, so it takes no time. A question counts as a follow-up that needs rewriting if:
 
-- it contains a **referring word**: *he, him, his, she, her, hers, they, them, their, it, its, this, that, these, those, one, ones, there, same, former, latter*
+- it contains a referring word: *he, him, his, she, her, hers, they, them, their, theirs, it, its, this, that, these, those, one, ones, there, same, former, latter*
 - **or** it starts with *And…, Also…, So…, What about…, How about…*
 
 | Question | Referring word? | What happens |
@@ -32,19 +32,19 @@ The first question in a chat is always searched as it is. There's nothing earlie
 
 ## Step 2: rewrite it into a standalone question
 
-A question that refers back is given to Cloudflare Qwen3 (48 output tokens, temperature 0), along with the recent conversation, and turned into a question that makes sense on its own:
+A question that refers back is given to the default answer model on Cloudflare (48 output tokens, temperature 0), along with the recent conversation, and turned into a question that makes sense on its own:
 
 > **You:** Who is ABC?  
-> **You:** Tell me more about **her**.  
-> **Searched as:** Tell me more about **ABC**.
+> **You:** Tell me more about her.  
+> **Searched as:** Tell me more about ABC.
 
 The rewritten question is then searched exactly like a first question, with the normal 0.63 threshold. The model still answers your own words; the rewrite is only used for the search.
 
-`llama3` isn't reliable enough to do this unsupervised. An early version sent every question to the rewriter:
+A small model isn't reliable enough to do this unsupervised. An early V1 version, with llama3, sent every question to the rewriter:
 
 <Measured source="first rewriter test">
 
-After a conversation about someone's job, the question **"What is the capital of France?"** was rewritten into **"What was his employment period?"**. That's a completely different question, which would have pulled up resume passages for a geography question.
+After a conversation about someone's job, the question "What is the capital of France?" was rewritten into "What was his employment period?". That's a completely different question, which would have pulled up resume passages for a geography question.
 
 </Measured>
 
@@ -55,7 +55,7 @@ So the rewriter has guard rails:
 3. **Its output is checked.** A rewrite is thrown away if it drops more than 40% of the question's own key words (it swapped in a different question), or if it's much longer than the question (it answered instead of rewriting). Step 3 is used instead.
 
 <Measured
-  source="scripts/evaluate-followups.ts"
+  source="follow-up question set"
   stats={[
     { label: "two-turn follow-ups: right passage found first", before: "10 / 13", value: "11 / 13" },
     { label: "three-question chains of \"he / it / that\" follow-ups", before: "2 / 4", value: "4 / 4" },
@@ -66,18 +66,18 @@ So the rewriter has guard rails:
 
 ## Step 3: when there's nothing to rewrite
 
-If a follow-up has no referring word, or the rewrite failed or was rejected, LocalCortex searches with the **previous question and the new one together**. "How many vacation days do I get?" followed by "Can I carry over what I don't use?" is searched as both sentences, so the search knows it's about vacation.
+If a follow-up has no referring word, or the rewrite failed or was rejected, LocalCortex searches with the previous question and the new one together. "How many vacation days do I get?" followed by "Can I carry over what I don't use?" is searched as both sentences, so the search knows it's about vacation.
 
-This path has **two checks**, not one:
+This path has two checks, not one:
 
-1. The combined question must reach the normal threshold, **0.63**.
-2. The new question **on its own** must reach **0.57**, just above the highest score any general-knowledge question got during calibration.
+1. The combined question must reach the normal threshold, 0.63.
+2. The new question on its own must reach 0.57, just above the highest score any general-knowledge question got during calibration.
 
 Without the second check, an off-topic follow-up borrows relevance from the question before it:
 
-<Measured source="scripts/evaluate-followups.ts">
+<Measured source="follow-up question set">
 
-"What is the capital of France?", asked right after a real question about the documents, scored **0.479** on its own but **0.682** combined with the previous question. That would have cleared 0.63 and sent the model unrelated passages.
+"What is the capital of France?", asked right after a real question about the documents, scored 0.479 on its own but 0.682 combined with the previous question. That would have cleared 0.63 and sent the model unrelated passages.
 
 | Search method | Follow-ups answered right (of 13) | Off-topic follow-ups let through (of 6) |
 |---|---|---|

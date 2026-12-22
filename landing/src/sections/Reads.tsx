@@ -80,7 +80,7 @@ export function Reads() {
   return (
     <section ref={ref} id="reads" className="sheet paper sheet-up" data-theme="paper">
       <div className="wrap">
-        <SectionHead n="02" title="What it reads" tag="4 FILE TYPES · UP TO 50 MB" />
+        <SectionHead n="02" title="What it reads" tag="4 FILE TYPES · PARSED LOCALLY" />
         <div className="reads-grid">
           <div>
             <h2 className="display">

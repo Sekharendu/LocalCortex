@@ -1,0 +1,58 @@
+import { Callout } from "../components/Callout";
+
+## Signing in
+
+The app opens on a sign-in screen with two buttons: Continue with Google and Continue with GitHub. There is no email-and-password option, so accounts can't be mass-created to multiply the free allowance. One email can use one sign-in method.
+
+Once you are in, the avatar in the sidebar opens a menu with your name, your email and a Sign out button.
+
+Behind the scenes the browser gets a Firebase ID token and sends it to the local API on every request. The API checks it and keeps a row per user (migration `003_users.sql`); every Space, chat and file belongs to a user. All routes except `/health` and `/auth/config` need the token.
+
+The app ships the hosted service's public Firebase settings, so login is on out of the box. The evaluation scripts and the MCP server don't go through it.
+
+<Callout>
+The MCP server doesn't use the sign-in screen.
+</Callout>
+
+## Your usage budget
+
+Answers are written on Cloudflare Workers AI, which counts cost in neurons. Every user may spend 400 neurons in any rolling 24 hours. A call stops counting exactly 24 hours after it was made; there is no reset at midnight.
+
+The budget is kept by the [answer Worker](/reference/worker), not on your machine. Each call is charged at its real cost, and a call that fails costs nothing. Roughly, one answer costs about 5 neurons with Granite, 18 with GLM and 30 with Gemma (averages from the V2 evaluation run), so the model you pick decides how many answers the budget buys.
+
+## The usage meter
+
+The meter sits under the message box: a small ring and a line of text.
+
+| What it shows | When |
+|---|---|
+| `N% used` | Normally |
+| `N% used · more in X` | From 80% used, with how long until the oldest call frees up |
+| `Limit reached · back at <time>` | When the budget is used up |
+
+Click it to open the Usage popover:
+
+- **Rolling 24 hours**, and the share used as a large percentage.
+- `X / Y neurons`, with Frees up … (when the oldest call stops counting) or, when the budget is used up, Resumes at ….
+- **By answer model**: neurons spent per model in the window.
+- The number of model calls, when it was last updated, and a Refresh button.
+
+The meter refreshes when the app loads, after each answer, when you open it, and every 5 minutes. It is hidden when `GET /usage` answers `{ "enabled": false }`: with login off, or when answers go straight to Cloudflare instead of through the Worker.
+
+## When the limit is reached
+
+When your budget is used up, the Worker answers HTTP 429 with a `Retry-After` header, and the message box stops sending. The chat shows:
+
+> Your 24-hour usage limit is used up. Usage in the sidebar shows when it frees up.
+
+(The meter itself is under the message box.) Your budget comes back piece by piece as each call turns 24 hours old; the meter says when.
+
+At the limit, the meter also offers **Notify me**. Clicking it tells the Worker you'd like more usage than the free budget. The Worker keeps your account ID and email for that one message, when a paid plan exists, and for nothing else. The Worker also counts, once per user and day, that you hit the limit, so it's possible to tell how many people need more.
+
+There is a second, account-wide limit: all users together may spend 9,000 neurons in any rolling 24 hours, just under Cloudflare's 10,000 free neurons a day. When that runs out the chat says "Today's free answer allowance is used up for everyone. Answers resume once it frees up, within 24 hours." That is not your own budget, and nothing on your side can fix it.
+
+## What leaves your machine
+
+Your files, the search index, the reranker and your chats stay on your computer. To write an answer, the local API sends Cloudflare (through the Worker) your question, the selected passages, possibly whole small documents, and relevant chat history. Follow-up questions are rewritten by a model on Cloudflare too, so the rewrite step sends recent chat turns.
+
+These requests pass through the Worker on the way; it checks your sign-in, keeps your usage ledger, and never passes Cloudflare's own error text back. Firebase stores your account: email, display name and sign-in method.

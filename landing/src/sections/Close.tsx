@@ -28,7 +28,7 @@ export function Close() {
               <span className="term-prompt">&gt;</span> <Typewriter text={CMD} />
             </div>
           </div>
-          <p className="close-note">Needs Docker with Compose v2 and a Cloudflare account with a Workers AI token. Only nomic-embed-text (about 274 MB) is downloaded.</p>
+          <p className="close-note">Needs Docker with Compose v2. Answers run on LocalCortex's hosted Cloudflare account, so there's no token to set up: just sign in. The embedding model (about 274 MB) and the reranker (about 570 MB) download once; after that your files are handled offline, and only answers need the internet.</p>
         </div>
         <a className="round-cta" href={links.quickstart} {...newTab(links.quickstart)}>
           <StarMark size={22} />

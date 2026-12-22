@@ -3,7 +3,11 @@ import { gsap, ScrollTrigger, useGSAP, MOTION } from "../lib/gsap";
 import { decodeFrame, reducedMotion } from "../lib/glyphs";
 import { links, newTab } from "../data/facts";
 
-const LINE = "Your files already know the answer. LocalCortex only says what they say.";
+// True when the site was built with Cloudflare Web Analytics (scripts/vite-cf-analytics.mjs), so the
+// memo below always says what the page really does.
+const PAGE_ANALYTICS = /^[A-Za-z0-9]{16,64}$/.test(String(import.meta.env.VITE_CF_ANALYTICS_TOKEN ?? "").trim());
+
+const LINE = "Your files stay yours. Only what an answer needs ever leaves, and only to write it.";
 const WORDS = LINE.split(" ");
 
 /** Pinned: one word lights per scroll step, the word at the front scrambles. */
@@ -50,7 +54,7 @@ export function Manifesto() {
   );
 
   return (
-    <section ref={ref} className="manifesto paper" data-theme="paper">
+    <section ref={ref} id="privacy" className="manifesto paper" data-theme="paper">
       <div className="wrap mani-grid">
         <p className="mani-line" aria-label={LINE}>
           {WORDS.map((w, i) => (
@@ -60,8 +64,16 @@ export function Manifesto() {
           ))}
         </p>
         <aside className="memo">
-          <div className="memo-k">[ WHERE YOUR DATA GOES ]</div>
-          <p className="memo-lead">Five steps on your machine, one in the cloud.</p>
+          <div className="memo-head">
+            <div>
+              <div className="memo-k">[ WHERE YOUR DATA GOES ]</div>
+              <p className="memo-lead">Five steps on your machine, one in the cloud.</p>
+            </div>
+            <a href={links.architecture} {...newTab(links.architecture)}>
+              Architecture →
+            </a>
+          </div>
+          <div className="memo-rows">
           <div className="memo-row">
             <b>Stays on your machine</b>
             <p>
@@ -86,9 +98,14 @@ export function Manifesto() {
               </a>
             </p>
           </div>
-          <a href={links.architecture} {...newTab(links.architecture)}>
-            Architecture →
-          </a>
+          <div className="memo-row">
+            <b>Your account</b>
+            <p>
+              Sign-in only proves who you are: it knows your email, never your files or chats. If you ask to hear about more
+              usage, your email is kept for that one message. {PAGE_ANALYTICS ? "This page counts visits without cookies or personal data; the app sends no analytics." : "Neither the app nor this page sends analytics."}
+            </p>
+          </div>
+          </div>
         </aside>
       </div>
     </section>

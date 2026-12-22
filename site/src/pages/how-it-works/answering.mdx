@@ -1,33 +1,68 @@
 import { Measured } from "../../components/Measured";
 
-Once the search has found which documents answer a question, LocalCortex builds a prompt for Cloudflare Qwen3: the relevant text, the conversation so far, a few rules, and your question. The model writes the answer, and it appears on screen word by word.
+Once search and the reranker have picked the passages, LocalCortex builds a prompt: the relevant text, the conversation so far, a few rules, and your question. It sends that to the answer model you picked, on Cloudflare Workers AI, and the answer appears on screen word by word.
+
+## The three answer models
+
+You pick the model per message in the Answer model menu next to the message box. Each answer records which model wrote it.
+
+| Model | Cloudflare id | In the menu |
+|---|---|---|
+| **Gemma 4 26B** (default) | `@cf/google/gemma-4-26b-a4b-it` | Most accurate |
+| GLM 4.7 Flash | `@cf/zai-org/glm-4.7-flash` | Slower on long answers |
+| Granite 4.0 Micro | `@cf/ibm-granite/granite-4.0-h-micro` | Fastest, cheapest |
+
+<Measured
+  source="full run, 1,676 questions, rough automatic grade"
+  stats={[
+    { label: "Gemma 4 26B: right, average time, refused", value: "66% · 3.1 s · 15.0%" },
+    { label: "GLM 4.7 Flash", value: "59% · 4.6 s · 10.8%" },
+    { label: "Granite 4.0 Micro", value: "53% · 2.7 s · 22.3%" },
+  ]}
+>
+
+Gemma answers best, and costs the most neurons per answer (about 30, against 18 for GLM and 5 for Granite). Granite is cheapest and quickest but refuses more often. GLM has a slow tail on long answers. Details in [V2 results](/evaluation/v2-results).
+
+</Measured>
+
+`GENERATION_MODEL` sets the default by its key (`gemma-4-26b`, `glm-4.7-flash` or `granite-4.0-micro`). Rewriting a follow-up question always uses the default model, whichever one you picked for the answer.
+
+Gemma and GLM are reasoning models. Both run with thinking off (`chat_template_kwargs.enable_thinking=false`): with thinking on, GLM spent its whole output budget thinking. (`reasoning_effort: "none"` is rejected by GLM with HTTP 400.)
+
+The first V2 model, Qwen3-30B, was retired by Cloudflare (it now answers HTTP 410) and was replaced by these three on 2026-11-22. The local llama3 option from V1 was removed on 2026-12-15.
 
 ## What the model reads
 
-LocalCortex retains its approximately 4,000-token prompt budget, estimated using the existing llama3 tokenizer. This is approximate for Qwen and does not configure Cloudflare's model window. The budget also accounts for rules, conversation and an answer reserve. So LocalCortex chooses carefully what goes in:
+The default answer profile ("Prompt C", chosen on 2026-11-05) gives the model:
 
-- **Short documents go in whole.** A document of up to **1,000 tokens** (about two pages, such as a resume) is given to the model complete and in order. Questions like "how many projects are there?" need the whole list, not the three best-matching pieces of it.
+- **Up to 15 search hits** (10 with the reranker on, which is the default).
+- **Up to 3,200 tokens from each long document**, within a 5,000-token total prompt budget.
+- **Up to 512 tokens** of answer.
+
+Token counts use the llama3 tokenizer kept from V1, so they are an estimate for the hosted models; the budget is LocalCortex's own limit, not the model's window. The strict V1 profile (5 hits, 1,200 tokens per document, 4,096 total) is still available with `RAG_PROFILE=legacy`. Rewrites of follow-up questions are capped at 48 tokens.
+
+Within that budget, LocalCortex chooses carefully what goes in:
+
+- **Short documents go in whole.** A document of up to 1,000 tokens (about two pages, such as a resume) is given to the model complete and in order. Questions like "how many projects are there?" need the whole list, not the three best-matching pieces of it.
 - **Long documents give their best passages plus their surroundings.** For a longer document, each matching passage comes with the passage just before and just after it, in reading order. That keeps a bullet list together with the heading that says what it's a list of.
 - **The title page is always included.** For a long document, its first passage (title, authors, affiliations) is added, so "who wrote this paper?" can be answered even when that page wasn't a top match.
-- **One document can't crowd out the others.** Each long document gets at most **1,200 tokens**. If several documents match, the best-matching one goes first, and each one fills the space that's left.
-
-The measurements below are historical local llama3 results, not V2 Cloudflare validation. Answers now use Cloudflare's documented 2000-token default; rewrites have a 48-token cap. The retained 512-token context reserve is not an output cap.
-
-Right before the question, the prompt repeats the answering rules. `llama3` tends to forget instructions from the start of a long prompt, so repeating the rules there keeps the answers in the right style.
+- **One document can't crowd out the others.** Each long document has its own cap. If several documents match, the best-matching one goes first, and each one fills the space that's left.
 
 <Measured
-  source="scripts/check-answers.ts (same questions, old vs new context)"
+  source="V1, local llama3; same questions, old vs new context"
   stats={[
     { label: "questions about a sample resume, answered correctly", before: "17 / 25", value: "22 / 25" },
     { label: "all mixed-document questions (resume, handbook, 3 PDFs)", before: "119 / 140", value: "125 / 140" },
   ]}
 >
 
-Before this change, the model got only the five best-matching pieces of each document. Asked how many projects were on a resume, it answered *"at least three"*: it was counting jobs, because the project list arrived in fragments. With the whole resume in front of it, the model counts the projects correctly.
-
-**The cost:** on long documents, answers take about twice as long (a bigger prompt takes longer to read on a CPU). On short documents they're often faster.
+Historical: measured in V1 with llama3 on a laptop CPU. Before this change, the model got only the five best-matching pieces of each document. Asked how many projects were on a resume, it answered *"at least three"*: it was counting jobs, because the project list arrived in fragments. With the whole resume in front of it, the model counts the projects correctly.
 
 </Measured>
+
+Why Prompt C: on a fixed set of 40 dev questions it gave 32 adequate answers against 29 for the strict V1 prompt, with 3 improvements and no regressions. Prompt B was rejected because it added false statements that the passages left something out.
+
+**Summaries.** "Summarise &lt;file name&gt;" names a document instead of asking a question, so it skips search and the 0.63 gate: the named document is read in full, or in parts for long ones, and summarised by the same model.
 
 ## How the model is told to answer
 
@@ -38,7 +73,7 @@ Before this change, the model got only the five best-matching pieces of each doc
 An early version put numbered tags like `[1] (source: handbook.txt)` in front of each passage. The model then began every answer with "According to [1]…" and sometimes added its own "Source:" line, with the file name misspelled. The tags were removed. The sources you see come only from the search results, never from the model's text, so they can't be invented.
 
 <Measured
-  source="scripts/check-answer-style.ts"
+  source="V1, local llama3"
   stats={[
     { label: "answers with \"According to…\", tags or file names (16 checked)", before: "14", value: "0" },
     { label: "answerable questions wrongly refused", before: "3", value: "0" },
@@ -49,10 +84,14 @@ An early version put numbered tags like `[1] (source: handbook.txt)` in front of
 
 If the search found nothing above the relevance threshold, the model gets a different, shorter prompt: nothing relevant was found, say so. It never sees an empty "Context" section that it might try to fill with a guess.
 
-If passages *were* found but don't actually answer the question, the rules tell the model to answer with a fixed sentence saying the information isn't there, instead of guessing.
+The refusal sentence is fixed:
+
+> I could not find any relevant information in the knowledge base to answer this question.
+
+If passages *were* found but don't actually answer the question, the rules tell the model to say "The provided context is insufficient to answer this question." instead of guessing.
 
 <Measured
-  source="scripts/test-hallucination.ts"
+  source="V1, local llama3; 10 questions the documents don't cover"
   stats={[
     { label: "questions on topics missing from the documents, correctly refused", value: "10 / 10" },
     { label: "must-refuse questions in the production-style check", value: "14 / 14" },
@@ -65,7 +104,7 @@ Answers appear word by word, as the model writes them, instead of all at once af
 
 - **Sources are sent first.** Before the first word, the server sends the list of documents (and PDF pages) the answer was built from. The app shows them as chips.
 - **Only real sources.** The list holds exactly the documents whose text went into the prompt, each listed once. Nothing the model writes can add to it.
-- **Problems before the answer starts get a clear error.** The search and prompt are prepared before anything is sent. If Ollama or Qdrant is down, you get a normal error message instead of a half-started answer.
+- **Problems before the answer starts get a clear error.** The search and prompt are prepared before anything is sent. If Ollama or Qdrant is down, or the Worker refuses the call, you get a normal error message instead of a half-started answer.
 - **Problems in the middle are marked at the end.** Once words are streaming, the response can't be turned into an error any more. If the model fails halfway, the partial answer is kept and a line `[generation error: …]` is added at the end.
 
-Developers: the technical contract (the `X-Citations` header, status codes) is in the [HTTP API reference](/reference/api#query).
+In the chat app, the server streams NDJSON events instead: `step` (rewrite, search, rerank, context, generate), `sources`, `token`, `error` and `done`, one JSON object per line. The plain `POST /query` route streams text and puts the sources in an `X-Citations` header. Both are in the [HTTP API reference](/reference/api).

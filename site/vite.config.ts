@@ -5,6 +5,9 @@ import remarkGfm from "remark-gfm";
 import rehypeSlug from "rehype-slug";
 import rehypeShiki from "@shikijs/rehype";
 import { remarkHeadings } from "./src/lib/remark-headings";
+import { rehypeNumericCells } from "./src/lib/rehype-numeric-cells";
+import { searchIndexPlugin } from "./src/lib/search-index";
+import { fileURLToPath } from "node:url";
 import { cloudflareAnalytics } from "../scripts/vite-cf-analytics.mjs";
 
 // localcortex.space serves the docs from /docs/ (the landing page is at /); other hosts (Vercel,
@@ -24,12 +27,14 @@ export default defineConfig({
         remarkPlugins: [remarkGfm, remarkHeadings],
         rehypePlugins: [
           rehypeSlug,
+          rehypeNumericCells,
           [
             rehypeShiki,
             {
-              // defaultColor: false leaves tokens uncolored, so code renders in the
-              // single --code-fg color from global.css (monochrome by design).
-              themes: { light: "github-light", dark: "github-dark" },
+              // The site is dark only. defaultColor: false leaves tokens uncolored, so
+              // code renders in the single --code-fg color from global.css
+              // (monochrome by design, like the landing page).
+              themes: { dark: "github-dark" },
               defaultColor: false,
               // Expose the fence language so CodeBlock can show it in its header.
               transformers: [
@@ -46,6 +51,8 @@ export default defineConfig({
       }),
     },
     react(),
+    // Full-text search index (virtual:search-index), built from the MDX sources.
+    searchIndexPlugin(fileURLToPath(new URL("./src/pages", import.meta.url))),
   ],
   // Read by the `vite-react-ssg` CLI at build time.
   ssgOptions: {

@@ -1,12 +1,12 @@
 import { Measured } from "../../components/Measured";
 
-When you upload a file, LocalCortex does three things with it:
+When you upload a file into a [Space](/spaces), LocalCortex does three things with it, all on your machine:
 
 1. **Reads the text** out of the file.
 2. **Cuts it into chunks**: short passages, usually a section or a few paragraphs each.
-3. **Turns each chunk into a vector** (a list of numbers that captures what the passage is about) and stores it, so a question can later be matched to the passages that answer it.
+3. **Turns each chunk into vectors** and stores them in Qdrant, tagged with the Space: a dense vector from nomic-embed-text (a list of numbers that captures what the passage is about) and a sparse one of its exact words. A question can later be matched to the passages that answer it.
 
-This page covers the first two steps. Matching questions to chunks is on the next page, [Finding the right passages](/how-it-works/retrieval).
+This page covers the first two steps, and how large files are saved. Matching questions to chunks is on the next page, [Finding the right passages](/how-it-works/retrieval).
 
 ## Supported files
 
@@ -35,7 +35,7 @@ You can pick one of three strategies when uploading through the API. The app alw
 
 `semantic` sounds smarter but tested worse. It only cuts at the end of a sentence (`.`, `!` or `?`), so bullet lists with no full stops were glued together, and the 20-section test handbook became 48 small scraps. One scrap read "After five years, the accrual rate increases to 20 days…" without the word *vacation*, so nothing about it said what topic it belonged to.
 
-<Measured source="scripts/compare-chunking.ts">
+<Measured source="chunking comparison">
 
 | Test | `recursive` (default) | `semantic` |
 |---|---|---|
@@ -55,7 +55,7 @@ A long section is sometimes too big for one chunk, so it has to be split. An ear
 Now a heading always stays attached to the text that follows it. This is always on.
 
 <Measured
-  source="scripts/compare-chunking.ts"
+  source="chunking comparison"
   stats={[
     { label: "chunks in the 4-document test set", before: "208", value: "117" },
     { label: "chunks that were only a heading or a # mark", before: "61", value: "0" },
@@ -67,12 +67,12 @@ Now a heading always stays attached to the text that follows it. This is always 
 
 Some documents have no headings at all: most PDFs, resumes, plain notes, and Word files that don't use Heading styles. A chunk from the middle of one of them often doesn't say what it's about. A list of project names doesn't mention the word "projects", and a resume section rarely repeats the person's name.
 
-So when a document has **fewer than two headings**, every chunk gets a short label like **"Resume › Projects"** added before it is turned into a vector. The label only helps the search. The text you see and the text the model reads are unchanged.
+So when a document has fewer than two headings, every chunk gets a short label like "Resume › Projects" added before it is turned into a vector. The label only helps the search. The text you see and the text the model reads are unchanged.
 
 Documents that already have headings don't get the label. Tests showed it made their results slightly worse: the extra words diluted short, precise sections. The choice is made from the document's text, not its file type, so a `.docx` with Heading styles is treated like a structured document and a `.txt` file without headings gets the label.
 
 <Measured
-  source="scripts/compare-chunking.ts"
+  source="chunking comparison"
   stats={[
     { label: "resume questions answered by the first result (.txt)", before: "5 / 14", value: "8 / 14" },
     { label: "the same resume as a PDF", before: "5 / 14", value: "9 / 14" },
@@ -84,9 +84,9 @@ Documents that already have headings don't get the label. Tests showed it made t
 ### Why not have the AI write a better header?
 
 There is a well-known technique for this.  
-*Contextual Retrieval*: the AI model reads each chunk and writes a sentence of context for it. It was built and tested here. It found the right passage first more often, but it was too slow and sometimes wrong:
+*Contextual Retrieval*: the AI model reads each chunk and writes a sentence of context for it. It was built and tested here in V1, with llama3 running locally. It found the right passage first more often, but it was too slow and sometimes wrong:
 
-<Measured source="scripts/compare-chunking.ts (resume, 7 chunks)">
+<Measured source="resume, 7 chunks">
 
 | | Simple title header | AI-written context |
 |---|---|---|
@@ -97,3 +97,7 @@ There is a well-known technique for this.
 </Measured>
 
 The top-5 number is the one that decides whether the model gets to see the answer, and there the AI version lost two questions. It described one section as *"Personal and professional accomplishments outside of technical expertise"*: that says nothing about what the section actually contains, so questions about its contents stopped finding it. A 20-page PDF would also take many minutes to upload. The simple label costs nothing and can't be wrong about what a section is called.
+
+## Large files
+
+Chunks are saved to Qdrant in batches of 256. Before this, three SEC filings of 3,178–3,505 chunks each failed to upload, because a single save request went over Qdrant's 32 MB limit; all three upload now. If one batch fails, the document's already-saved chunks are deleted, so a file is never left half-indexed.

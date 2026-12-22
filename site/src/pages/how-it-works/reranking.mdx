@@ -1,0 +1,70 @@
+import { Callout } from "../../components/Callout";
+import { Measured } from "../../components/Measured";
+
+Search is fast but rough: it compares a question's vector with each passage's vector, made separately. A reranker reads the question and a passage *together* and scores how well the passage answers it. That is slower, so LocalCortex only does it for the best few search results.
+
+```text
+question
+├── hybrid search   # top 20 passages in the Space
+├── reranker        # bge-reranker-v2-m3 scores all 20 on your CPU
+├── blend           # 50% search order + 50% reranker order
+└── top 10          # sent as context to the answer model
+```
+
+The reranker is `bge-reranker-v2-m3`, int8 ONNX build, run inside the API process with `@huggingface/transformers` on the CPU. It never calls the network. It has been on by default since V2 (`RERANK_BACKEND=local`).
+
+<Callout>
+The 0.63 relevance gate runs before reranking. A question whose best match is under 0.63 gets no passages, and the reranker never sees it. Reranking only changes the order of passages that already passed the gate; it can't make an off-topic question answerable. See [Retrieval](/how-it-works/retrieval#the-relevance-threshold-when-to-say-i-dont-know).
+</Callout>
+
+## What it changed
+
+The setup was picked on dev questions, then measured once on held-out test questions that had never been opened ("hit" = a chunk labelled as holding the answer is among the first k). Retrieval only, no answer model involved.
+
+<Measured source="dev questions">
+
+QASPER, 320 questions not used to pick the weight, top 10 239 → 261, top 5 201 → 215; ordinary PDFs, 541 questions, top 5 407 → 424, top 10 452 → 470.
+
+</Measured>
+
+<Measured source="held-out test, run once, nothing tuned on it">
+
+| Test set | Hit at | Search only | With the reranker blend |
+|---|---|---|---|
+| QASPER test, 237 scored | Top 10 | 187 | **196** |
+| | Top 5 | 148 | **164** |
+| Ordinary PDFs test, 234 scored | Top 10 | 202 | **205** |
+| | Top 5 | 176 | **191** |
+
+The blend helped on both held-out sets at every k. The ordinary-PDF top-10 gain (+3 questions: 7 fixed, 4 broken) is small enough to be partly chance.
+
+</Measured>
+
+## How the blend works
+
+The reranker alone was nearly as good at top 10, but less stable at top 5 on QASPER. Blending its order with the search order keeps the reranker's gains while a confident search result is not thrown away. Each of the 20 candidates gets:
+
+```text
+score = 0.5 / (60 + reranker rank) + 0.5 / (60 + search rank)      ranks start at 1
+```
+
+The 10 with the highest scores go on, in that order; ties keep the search order. The blend uses ranks, not the reranker's raw scores, so a reranker that is very sure and one that is barely sure count the same. The weight (50/50), the 20 candidates and the 10 kept were all fixed on dev questions before the held-out run.
+
+Why 10 and not 15: with the blend, 100 real answers each graded a tie (66 correct with top 10, 65 with top 15), while top 15 cost 11% more neurons per call (18.5 vs 16.6).
+
+## Cost on a laptop
+
+- **Time:** about 4–6 s of CPU per question on the development laptop. In the held-out run the median was 6.7 s per QASPER question and 4.6 s per ordinary-PDF question, while other work shared the CPU.
+- **Disk and memory:** one more model to download and load. The embedding model (274 MB) plus the reranker (545 MB) come to about 820 MB.
+- **One at a time:** one question is scored at a time, since the CPU is shared with Ollama. If four more are already waiting, the next one skips reranking instead of piling up.
+- **Downloads:** the Docker `app` profile downloads the model files (about 570 MB, pinned to one commit of `onnx-community/bge-reranker-v2-m3-ONNX`) into a volume on the first run.
+
+## When it falls back
+
+The reranker never blocks an answer. If the model files are missing from `RERANK_MODEL_DIR`, the model fails to load or score, or the queue is full, the API logs a warning (`[rerank] local reranker unavailable, using search order: …`) and sends the first 10 search results instead. A model that failed to load is tried again on the next question.
+
+`RERANK_BACKEND=off` (or `RERANK_ENABLED=0`) turns it off; then search returns its usual top 15.
+
+## Why not Cloudflare's reranker
+
+Cloudflare Workers AI hosts a reranker, `@cf/baai/bge-reranker-base`. Measured on the same dev questions it scored about 8 points worse than the local blend and had request failures. It was kept off by default, then removed on 2026-11-25: with accounts it would have been the one remaining path that needed a Cloudflare token on users' machines. `RERANK_BACKEND` now takes `local` or `off`.

@@ -1,7 +1,21 @@
 import { EnvTable } from "../../components/EnvTable";
 import { Callout } from "../../components/Callout";
 
-Cloudflare generation requires backend `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with Workers AI access. Never expose them in frontend code or commit them. Other settings have defaults for the standard local infrastructure setup. Set variables in the shell before running `pnpm dev` (there is no `.env` file loading).
+Everything is set with environment variables. All of them have working defaults, including the three that point the app at LocalCortex's hosted sign-in and answer service. `pnpm dev` doesn't read a `.env` file, so set variables in your shell; Docker Compose reads `.env` for the `app` profile.
+
+## Answers and sign-in
+
+These three connect the app to the hosted answer service and sign-in. The app ships their hosted values, so leave them unset; set them only to point at your own Worker and Firebase project. You don't need a Cloudflare account or API key.
+
+<EnvTable rows={[
+  { name: "CLOUDFLARE_PROXY_URL", default: "hosted service", purpose: "URL of the LocalCortex answer service. Must be https (http only for localhost). Answers need a signed-in user." },
+  { name: "FIREBASE_PROJECT_ID", default: "hosted project", purpose: "The Firebase project for sign-in. Every route except /health and /auth/config then needs a Firebase ID token." },
+  { name: "FIREBASE_API_KEY", default: "hosted key", purpose: "Firebase's web API key (public by design). Required when you set FIREBASE_PROJECT_ID yourself." },
+  { name: "GENERATION_MODEL", default: "gemma-4-26b", purpose: "Default answer model by key: gemma-4-26b, glm-4.7-flash or granite-4.0-micro. Also used for follow-up rewrites." },
+  { name: "CLOUDFLARE_GEN_TIMEOUT_MS", default: "180000", purpose: "Answer timeout, covering headers and body." },
+]} />
+
+The three models and why Gemma is the default are on [Answering & models](/how-it-works/answering#the-three-answer-models). The Worker's own settings (usage limit, output cap) are on the [Worker](/reference/worker) page.
 
 ## Core
 
@@ -9,51 +23,65 @@ Cloudflare generation requires backend `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_A
   { name: "PORT", default: "3000", purpose: "API listen port" },
   { name: "OLLAMA_URL", default: "http://localhost:11434", purpose: "Ollama base URL" },
   { name: "QDRANT_URL", default: "http://localhost:6333", purpose: "Qdrant base URL" },
-  { name: "DATABASE_URL", default: "postgres://…@localhost:5433/…", purpose: "Postgres holding conversations and messages" },
+  { name: "DATABASE_URL", default: "postgres://…@localhost:5433/localcortex", purpose: "Postgres holding Spaces, chats, messages and users" },
 ]} />
 
-## Embedding & generation
+## Embedding
 
 <EnvTable rows={[
   { name: "OLLAMA_EMBED_MODEL", default: "nomic-embed-text", purpose: "Embedding model name" },
   { name: "OLLAMA_EMBED_DIM", default: "768", purpose: "Expected embedding dimension — a cross-layer integrity gate" },
   { name: "OLLAMA_EMBED_PREFIXES", default: "on", purpose: "Prepend the search_query:/search_document: task prefixes" },
-  { name: "CLOUDFLARE_ACCOUNT_ID", default: "required", purpose: "Backend Cloudflare account ID" },
-  { name: "CLOUDFLARE_API_TOKEN", default: "required", purpose: "Backend token with Workers AI access" },
-  { name: "CLOUDFLARE_GEN_TIMEOUT_MS", default: "180000", purpose: "Generation timeout covering headers and body" },
-  { name: "OLLAMA_NUM_CTX", default: "4096", purpose: "Legacy context budget estimate; does not configure the Cloudflare window" },
 ]} />
-
-The fixed model is `@cf/qwen/qwen3-30b-a3b-fp8` for answers and rewriting. Answers use the documented Cloudflare default of 2000 output tokens; rewrites request 48 with temperature 0. The 512-token reserve below is not a generation limit. Thinking uses raw prompting with Qwen's closed empty thinking prefill; no undocumented API flag is sent.
-
-Questions, selected passages (possibly whole small documents), relevant history and rewrite inputs go to Cloudflare. Storage and embeddings remain local in the standard setup. The retained llama3 tokenizer is approximate for Qwen. No provider retention/training guarantees are asserted.
 
 ## Retrieval
 
 <EnvTable rows={[
-  { name: "QDRANT_COLLECTION", default: "rag", purpose: "Default collection for ingest and retrieval" },
-  { name: "RETRIEVE_TOP_K", default: "5", purpose: "Default topK for retrieve()" },
-  { name: "RETRIEVE_SCORE_THRESHOLD", default: "0.63", purpose: "Minimum score for a question to get any context" },
-  { name: "RETRIEVE_MODE", default: "dense", purpose: "dense or hybrid" },
+  { name: "QDRANT_COLLECTION", default: "rag", purpose: "Collection for uploads and answers (Docker's app profile uses localcortex-app)" },
+  { name: "RETRIEVE_MODE", default: "hybrid", purpose: "hybrid (meaning + keyword search) or dense (meaning search only)" },
   { name: "RETRIEVE_FUSION", default: "rrf", purpose: "rrf (rank-based) or dbsf (score-based), hybrid mode only" },
+  { name: "RETRIEVE_TOP_K", default: "15", purpose: "Passages to search for when the reranker is off (5 with RAG_PROFILE=legacy)" },
+  { name: "RETRIEVE_SCORE_THRESHOLD", default: "0.63", purpose: "Minimum meaning-search score for a question to get any passages" },
+  { name: "SPARSE_STATS_PATH", default: "./data/sparse-stats.json", purpose: "Keyword-search statistics file" },
 ]} />
+
+## Reranking
+
+The local reranker is on by default. See [Reranking](/how-it-works/reranking).
+
+<EnvTable rows={[
+  { name: "RERANK_BACKEND", default: "local", purpose: "local, or off to keep the search order" },
+  { name: "RERANK_ENABLED", default: "on", purpose: "0 turns reranking off (same as RERANK_BACKEND=off)" },
+  { name: "RERANK_CANDIDATES", default: "20", purpose: "How many search matches the reranker re-scores" },
+  { name: "RERANK_TOP_K", default: "10", purpose: "How many it keeps for the answer" },
+  { name: "RERANK_MODEL_DIR", default: "see below", purpose: "Folder holding the bge-reranker-v2-m3 files (expects onnx/model_int8.onnx)" },
+]} />
+
+Docker's `app` profile downloads the model and sets `RERANK_MODEL_DIR=/models/bge-reranker-v2-m3`. For `pnpm dev`, point it at your own copy; if the model isn't there, answers still work, in search order, and the API logs why.
 
 ## What the model reads
 
-These control [context assembly](/how-it-works/answering#what-the-model-reads): how much of each matched document goes into the prompt. Sizes are in llama3 tokens.
+These control [context assembly](/how-it-works/answering#what-the-model-reads): how much of each matched document goes into the prompt. Sizes are estimated with the llama3 tokenizer.
 
 <EnvTable rows={[
+  { name: "RAG_PROFILE", default: "new", purpose: "legacy restores the V1 settings: 5 hits, 1,200 tokens per document, 4,096 total, the strict prompt" },
   { name: "RETRIEVE_EXPAND_CONTEXT", default: "on", purpose: "Whole small documents and neighbours for big ones. 0 = only the top chunks" },
   { name: "WHOLE_DOC_MAX_TOKENS", default: "1000", purpose: "A matched document up to this size goes into the prompt whole" },
-  { name: "CHUNKED_DOC_MAX_TOKENS", default: "1200", purpose: "Cap on the passages a bigger document can contribute" },
+  { name: "CHUNKED_DOC_MAX_TOKENS", default: "3200", purpose: "Cap on the passages a bigger document can contribute" },
   { name: "CONTEXT_TITLE_CHUNK", default: "on", purpose: "Also include a big document's first chunk (title, authors)" },
-  { name: "ANSWER_RESERVE_TOKENS", default: "512", purpose: "Space kept free in the window for the answer" },
+  { name: "OLLAMA_NUM_CTX", default: "5000", purpose: "Total prompt budget. LocalCortex's own limit, not the model's window" },
+  { name: "ANSWER_RESERVE_TOKENS", default: "512", purpose: "Space kept free in the budget for the answer" },
+  { name: "SUMMARY_MAX_CALLS", default: "12", purpose: "Most model calls one \"Summarise <file>\" request may make" },
 ]} />
+
+Answers are capped at 512 output tokens; the Worker also caps any request at 1,024.
 
 ## Uploading
 
 <EnvTable rows={[
   { name: "INGEST_CONTEXT_HEADERS", default: "auto", purpose: "Title header above each chunk: auto = only for documents with fewer than 2 headings, 1 = always, 0 = never" },
+  { name: "MAX_INGEST_BYTES", default: "52428800 (50 MB)", purpose: "Upload size cap" },
+  { name: "DOC_STORE_PATH", default: "./data/documents.json", purpose: "File list location" },
 ]} />
 
 ## Conversation memory
@@ -61,27 +89,29 @@ These control [context assembly](/how-it-works/answering#what-the-model-reads): 
 <EnvTable rows={[
   { name: "QUERY_REWRITE", default: "on", purpose: "Rewrite referring follow-ups into standalone questions" },
   { name: "REWRITE_TIMEOUT_MS", default: "60000", purpose: "Rewrite timeout; falls back on timeout" },
-  { name: "RETRIEVE_FOLLOWUP_FLOOR", default: "0.57", purpose: "Minimum standalone score for the fallback follow-up path" },
+  { name: "RETRIEVE_FOLLOWUP_FLOOR", default: "0.57", purpose: "Minimum score for the fallback follow-up path (previous + current question)" },
 ]} />
 
-## Storage & limits
+## MCP server
 
 <EnvTable rows={[
-  { name: "DOC_STORE_PATH", default: "./data/documents.json", purpose: "Document-store JSON file location" },
-  { name: "MAX_INGEST_BYTES", default: "52428800 (50 MB)", purpose: "Upload size cap on POST /ingest" },
+  { name: "LOCALCORTEX_API_URL", default: "http://localhost:3000", purpose: "API the MCP server calls" },
+  { name: "MCP_API_TIMEOUT_MS", default: "600000", purpose: "Timeout for one MCP call to the API" },
 ]} />
 
+The MCP server works with login off only.
+
 <Callout type="warning">
-To swap the embedding model, set **both** `OLLAMA_EMBED_MODEL` and `OLLAMA_EMBED_DIM`. If they don't match, uploads stop immediately with an error saying which dimension was expected.
+To swap the embedding model, set both `OLLAMA_EMBED_MODEL` and `OLLAMA_EMBED_DIM`. If they don't match, uploads stop immediately with an error saying which dimension was expected.
 </Callout>
 
 ## What forces a re-ingest
 
-Changing any of these changes the vectors already stored, so delete the affected documents and upload them again:
+Changing any of these changes the vectors already stored, so delete the affected files and upload them again:
 
 - `OLLAMA_EMBED_MODEL`, `OLLAMA_EMBED_PREFIXES` or `INGEST_CONTEXT_HEADERS`
 - Collections created before the hybrid-search schema (they have a single unnamed vector)
 - Documents ingested before the heading-split fix or the automatic title-header feature
 - `.docx` files ingested before Word headings were preserved
 
-The "What the model reads" settings don't change stored vectors, so they take effect on the next question with no re-upload.
+The "What the model reads", reranking and model settings don't change stored vectors, so they take effect on the next question with no re-upload.

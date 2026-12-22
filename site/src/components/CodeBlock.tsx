@@ -1,7 +1,8 @@
 import { useRef, useState, type ComponentProps } from "react";
+import { CheckIcon, CopyIcon } from "./Icons";
 
 // Replaces MDX's <pre>. Fences with a language (```bash) get a header row with
-// the language name and a Copy button; plain fences render as a bare block.
+// the language name and an icon-only copy button; plain fences render as a bare block.
 // The language arrives as data-language, set by the Shiki transformer in
 // vite.config.ts.
 export default function CodeBlock(props: ComponentProps<"pre"> & { "data-language"?: string }) {
@@ -26,8 +27,14 @@ export default function CodeBlock(props: ComponentProps<"pre"> & { "data-languag
     <div className="code-block">
       <div className="code-block-header">
         <span>{lang}</span>
-        <button type="button" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+        <button
+          type="button"
+          className={`icon-button${copied ? " copied" : ""}`}
+          onClick={copy}
+          aria-label={copied ? "Copied" : "Copy code"}
+          title={copied ? "Copied" : "Copy code"}
+        >
+          {copied ? <CheckIcon /> : <CopyIcon />}
         </button>
       </div>
       <pre ref={ref} {...rest} />

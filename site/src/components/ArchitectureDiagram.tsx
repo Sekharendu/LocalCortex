@@ -1,6 +1,6 @@
 // The architecture picture on /how-it-works/architecture. Hand-built SVG so it
-// stays crisp and follows the light/dark theme (colors come from CSS classes
-// in global.css). Two layouts: wide for desktop, stacked for phones.
+// stays crisp; colours come from the arch-* classes in global.css. Two layouts:
+// wide for desktop, stacked for phones.
 
 function Box({
   x,
@@ -9,6 +9,7 @@ function Box({
   h,
   title,
   lines,
+  accent,
 }: {
   x: number;
   y: number;
@@ -16,12 +17,13 @@ function Box({
   h: number;
   title: string;
   lines: string[];
+  accent?: boolean;
 }) {
   const cx = x + w / 2;
   const top = y + h / 2 - (lines.length * 17) / 2;
   return (
     <g>
-      <rect className="arch-box" x={x} y={y} width={w} height={h} rx={10} />
+      <rect className={accent ? "arch-box arch-box-accent" : "arch-box"} x={x} y={y} width={w} height={h} rx={10} />
       <text className="arch-title" x={cx} y={top + 4} textAnchor="middle">
         {title}
       </text>
@@ -42,107 +44,104 @@ function Arrowhead({ id }: { id: string }) {
   );
 }
 
-const STORES = [
-  { title: "Ollama", lines: ["local embeddings", "nomic-embed-text", "port 11434"], narrow: ["local embeddings", "port 11434"] },
-  { title: "Qdrant", lines: ["stores chunk vectors", "for search", "port 6333"], narrow: ["chunk vectors", "port 6333"] },
-  { title: "Postgres", lines: ["stores your chats", "and messages", "port 5433"], narrow: ["chats, messages", "port 5433"] },
-  { title: "documents.json", lines: ["list of the files", "you uploaded", "file on disk"], narrow: ["uploaded files", "file on disk"] },
+const LOCAL = [
+  { title: "Ollama", lines: ["nomic-embed-text", "embeddings"] },
+  { title: "Qdrant", lines: ["dense + sparse", "vectors"] },
+  { title: "Postgres", lines: ["Spaces, chats,", "users"] },
+  { title: "Reranker", lines: ["bge-reranker-v2-m3", "in the API process"] },
 ];
 
+const SUMMARY =
+  "The browser talks to the local API. The API uses Ollama for embeddings, Qdrant for search, Postgres for Spaces and chats, and a local reranker. For answers it calls the LocalCortex Worker on Cloudflare, which checks the Firebase sign-in, keeps each user's usage ledger and calls Workers AI.";
+
 function Wide() {
-  const boxW = 160;
-  const gap = 16;
-  const xs = STORES.map((_, i) => 24 + i * (boxW + gap));
+  const boxW = 150;
+  const gap = 14;
+  const xs = LOCAL.map((_, i) => 24 + i * (boxW + gap));
+  const apiMid = 24 + (4 * boxW + 3 * gap) / 2;
   return (
-    <svg className="arch-svg arch-wide" viewBox="0 0 736 360" role="img" aria-labelledby="arch-wide-title">
-      <title id="arch-wide-title">
-        The web UI talks to the Express API, which uses Ollama, Qdrant, Postgres and documents.json. Storage and embeddings run locally; Cloudflare generates answers and rewrites from selected evidence and relevant conversation inputs.
-      </title>
+    <svg className="arch-svg arch-wide" viewBox="0 0 960 400" role="img" aria-labelledby="arch-wide-title">
+      <title id="arch-wide-title">{SUMMARY}</title>
       <defs>
         <Arrowhead id="arch-arrow-w" />
       </defs>
-      <rect className="arch-boundary" x={4} y={4} width={728} height={352} rx={14} />
+      <rect className="arch-boundary" x={4} y={4} width={680} height={392} rx={14} />
       <text className="arch-boundary-label" x={22} y={30}>
-        LOCAL STORAGE · HOSTED INFERENCE
+        [ YOUR MACHINE ]
+      </text>
+      <rect className="arch-boundary" x={700} y={4} width={256} height={392} rx={14} />
+      <text className="arch-boundary-label" x={718} y={30}>
+        [ CLOUDFLARE ]
       </text>
 
-      <Box x={64} y={54} w={224} h={78} title="Web UI" lines={["React chat app", "port 5173"]} />
-      <Box x={448} y={54} w={224} h={78} title="Express API" lines={["Cloudflare inference client", "port 3000"]} />
+      <Box x={apiMid - 120} y={46} w={240} h={64} title="Browser" lines={["chat app · port 8080 or 5173"]} />
+      <Box x={apiMid - 120} y={160} w={240} h={70} title="Local API" lines={["Express · port 3000"]} accent />
 
-      <line className="arch-line" x1={290} y1={80} x2={446} y2={80} markerEnd="url(#arch-arrow-w)" />
-      <text className="arch-edge" x={368} y={71} textAnchor="middle">
+      <line className="arch-line" x1={apiMid} y1={112} x2={apiMid} y2={158} markerEnd="url(#arch-arrow-w)" />
+      <text className="arch-edge" x={apiMid + 10} y={140}>
         questions, uploads
       </text>
-      <line className="arch-line" x1={446} y1={108} x2={290} y2={108} markerEnd="url(#arch-arrow-w)" />
-      <text className="arch-edge" x={368} y={126} textAnchor="middle">
-        answer, streamed + sources
-      </text>
 
-      <path className="arch-line" d={`M560 132 V184`} />
-      <path className="arch-line" d={`M${xs[0] + boxW / 2} 184 H${xs[3] + boxW / 2}`} />
+      <path className="arch-line" d={`M${apiMid} 232 V266`} />
+      <path className="arch-line" d={`M${xs[0] + boxW / 2} 266 H${xs[3] + boxW / 2}`} />
       {xs.map((x) => (
-        <line key={x} className="arch-line" x1={x + boxW / 2} y1={184} x2={x + boxW / 2} y2={230} markerEnd="url(#arch-arrow-w)" />
+        <line key={x} className="arch-line" x1={x + boxW / 2} y1={266} x2={x + boxW / 2} y2={298} markerEnd="url(#arch-arrow-w)" />
       ))}
-      {STORES.map((s, i) => (
-        <Box key={s.title} x={xs[i]} y={232} w={boxW} h={96} title={s.title} lines={s.lines} />
+      {LOCAL.map((s, i) => (
+        <Box key={s.title} x={xs[i]} y={300} w={boxW} h={76} title={s.title} lines={s.lines} />
       ))}
+
+      <Box x={718} y={160} w={220} h={70} title="Worker" lines={["sign-in check", "usage ledger"]} accent />
+      <Box x={718} y={300} w={220} h={76} title="Workers AI" lines={["Gemma · GLM · Granite"]} />
+      <line className="arch-line" x1={apiMid + 122} y1={195} x2={716} y2={195} markerEnd="url(#arch-arrow-w)" />
+      <text className="arch-edge" x={(apiMid + 122 + 716) / 2} y={186} textAnchor="middle">
+        prompt + ID token
+      </text>
+      <line className="arch-line" x1={828} y1={232} x2={828} y2={298} markerEnd="url(#arch-arrow-w)" />
     </svg>
   );
 }
 
 function Narrow() {
-  const boxW = 140;
-  const boxH = 92;
+  const boxW = 150;
+  const boxH = 72;
   const pos = [
-    { x: 20, y: 300 },
-    { x: 200, y: 300 },
-    { x: 20, y: 412 },
-    { x: 200, y: 412 },
+    { x: 20, y: 250 },
+    { x: 190, y: 250 },
+    { x: 20, y: 340 },
+    { x: 190, y: 340 },
   ];
   return (
-    <svg className="arch-svg arch-narrow" viewBox="0 0 360 524" role="img" aria-labelledby="arch-narrow-title">
-      <title id="arch-narrow-title">
-        The web UI talks to the Express API, which uses Ollama, Qdrant, Postgres and documents.json. Storage and embeddings run locally; Cloudflare generates answers and rewrites from selected evidence and relevant conversation inputs.
-      </title>
+    <svg className="arch-svg arch-narrow" viewBox="0 0 360 700" role="img" aria-labelledby="arch-narrow-title">
+      <title id="arch-narrow-title">{SUMMARY}</title>
       <defs>
         <Arrowhead id="arch-arrow-n" />
       </defs>
-      <rect className="arch-boundary" x={4} y={4} width={352} height={516} rx={14} />
+      <rect className="arch-boundary" x={4} y={4} width={352} height={428} rx={14} />
       <text className="arch-boundary-label" x={20} y={28}>
-        YOUR MACHINE
+        [ YOUR MACHINE ]
       </text>
 
-      <Box x={70} y={44} w={220} h={64} title="Web UI" lines={["React chat app · port 5173"]} />
-      <Box x={70} y={180} w={220} h={64} title="Express API" lines={["Cloudflare inference client"]} />
+      <Box x={70} y={44} w={220} h={60} title="Browser" lines={["chat app"]} />
+      <Box x={70} y={150} w={220} h={60} title="Local API" lines={["Express · port 3000"]} accent />
+      <line className="arch-line" x1={180} y1={106} x2={180} y2={148} markerEnd="url(#arch-arrow-n)" />
 
-      <line className="arch-line" x1={160} y1={110} x2={160} y2={178} markerEnd="url(#arch-arrow-n)" />
-      <text className="arch-edge" x={150} y={148} textAnchor="end">
-        ask, upload
-      </text>
-      <line className="arch-line" x1={200} y1={178} x2={200} y2={110} markerEnd="url(#arch-arrow-n)" />
-      <text className="arch-edge" x={210} y={148}>
-        answer + sources
-      </text>
-
-      <path className="arch-line" d="M180 244 V458" />
-      {pos.map((p) => {
-        const midY = p.y + boxH / 2;
-        const toLeft = p.x < 180;
-        return (
-          <line
-            key={`${p.x}-${p.y}`}
-            className="arch-line"
-            x1={180}
-            y1={midY}
-            x2={toLeft ? p.x + boxW + 2 : p.x - 2}
-            y2={midY}
-            markerEnd="url(#arch-arrow-n)"
-          />
-        );
-      })}
-      {STORES.map((s, i) => (
-        <Box key={s.title} x={pos[i].x} y={pos[i].y} w={boxW} h={boxH} title={s.title} lines={s.narrow} />
+      <path className="arch-line" d="M180 212 V236" />
+      <path className="arch-line" d={`M${pos[0].x + boxW / 2} 236 H${pos[1].x + boxW / 2}`} />
+      <line className="arch-line" x1={pos[0].x + boxW / 2} y1={236} x2={pos[0].x + boxW / 2} y2={248} markerEnd="url(#arch-arrow-n)" />
+      <line className="arch-line" x1={pos[1].x + boxW / 2} y1={236} x2={pos[1].x + boxW / 2} y2={248} markerEnd="url(#arch-arrow-n)" />
+      {LOCAL.map((s, i) => (
+        <Box key={s.title} x={pos[i].x} y={pos[i].y} w={boxW} h={boxH} title={s.title} lines={s.lines} />
       ))}
+
+      <rect className="arch-boundary" x={4} y={448} width={352} height={248} rx={14} />
+      <text className="arch-boundary-label" x={20} y={472}>
+        [ CLOUDFLARE ]
+      </text>
+      <path className="arch-line" d="M292 180 H340 V520 H292" markerEnd="url(#arch-arrow-n)" />
+      <Box x={70} y={488} w={220} h={64} title="Worker" lines={["sign-in check · usage ledger"]} accent />
+      <line className="arch-line" x1={180} y1={554} x2={180} y2={602} markerEnd="url(#arch-arrow-n)" />
+      <Box x={70} y={604} w={220} h={64} title="Workers AI" lines={["Gemma · GLM · Granite"]} />
     </svg>
   );
 }

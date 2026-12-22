@@ -1,0 +1,87 @@
+import { Callout } from "../../components/Callout";
+import { Measured } from "../../components/Measured";
+
+These are the measured results for the current app: hybrid search, the local reranker, and three answer models on Cloudflare. How the runs were set up (the question sets, the dev/held-out split, how answers were graded) is on [Measuring quality](/evaluation/measuring-quality).
+
+## The three answer models
+
+All 1,676 questions (QASPER 871 + ordinary PDFs 805), answered by each model from the same frozen prompts. Graded on Dec 10, 2026.
+
+<Measured
+  source="full run, 1,676 questions, rough automatic grade"
+  stats={[
+    { label: "questions asked of every model", value: "1,676" },
+    { label: "right with Gemma 4 26B", value: "66%" },
+    { label: "right with Gemma when the answer passage reached the prompt", value: "73%" },
+  ]}
+/>
+
+| Model | Right | Right when the answer passage was in the prompt | Average answer time | Refused |
+|---|---|---|---|---|
+| Gemma 4 26B | 1,108 / 1,672 (66%) | 73% | 3.1 s | 15.0% |
+| GLM 4.7 Flash | 982 / 1,672 (59%) | 65% | 4.6 s | 10.8% |
+| Granite 4.0 Micro | 881 / 1,674 (53%) | 58% | 2.7 s | 22.3% |
+
+<Callout type="warning">
+This is a rough automatic grade: an answer counts as right when it contains the reference's numbers, or at least half of its content words. Short-but-right and reworded answers can be miscounted, so read the percentages as approximate. "Refused" means the answer matched the app's refusal sentence. It's a pattern match, not a judgement on whether refusing was correct.
+</Callout>
+
+What the table shows:
+
+- **Gemma answers the most questions correctly** on both sets: 66% on QASPER and 66% on the ordinary PDFs. That's why it's the default.
+- **Retrieval sets the ceiling.** When the passage holding the answer reached the prompt (1,419 questions), Gemma was right 73% of the time. When it didn't (217 questions), 29%.
+- **Financial filings are the hardest.** On FinanceBench, the best model was right on 50 of 150 (33%). On the Wikipedia tables (FeTaQA), Gemma was right on 201 of 230 (87%).
+- **Granite refuses most**: 373 refusals, against 181 for GLM and 252 for Gemma.
+
+The full breakdown by set and source is in `eval/full-model-run-20261123/grade.md`.
+
+## The hand-graded model swap
+
+Before the full run, 100 ordinary-PDF questions were answered by four models and graded by hand against the reference and the document. Qwen3-30B was the answer model at the time; it was retired by Cloudflare and replaced on 2026-11-22.
+
+| | Gemma 4 26B | Qwen3-30B (retired) | GLM 4.7 Flash | Granite 4.0 Micro |
+|---|---|---|---|---|
+| Correct of 100 | 70 | 66 | 62 | 54 |
+| Median answer time | 1,620 ms | 771 ms | 6,780 ms | 2,173 ms |
+| Neurons per answer (mean) | 31.8 | 16.6 | 18.1 | 5.0 |
+| Answers a day on 10,000 free neurons | 314 | 602 | 553 | 2,012 |
+
+With one answer per question, a gap of 2–3 questions is noise. GLM's answer time varies widely: its slowest 10% took over 52 seconds. Source: `eval/model-swap-20261122/REPORT.md`.
+
+## The reranker, on held-out questions
+
+The reranker blend was chosen on dev questions, then checked once on held-out questions it had never seen (2026-11-17). "Hit at top k" means a passage holding the answer was among the first k. No answers were generated in this run.
+
+<Measured
+  source="held-out test sets"
+  stats={[
+    { label: "QASPER, answer in the top 10 (237 questions)", before: "187", value: "196" },
+    { label: "QASPER, answer in the top 5", before: "148", value: "164" },
+    { label: "ordinary PDFs, answer in the top 10 (234 questions)", before: "202", value: "205" },
+    { label: "ordinary PDFs, answer in the top 5", before: "176", value: "191" },
+  ]}
+/>
+
+| Top 10 | Dev: search → blend | Held-out: search → blend |
+|---|---|---|
+| QASPER | 432 → 461 of 570 (+5.1 points) | 187 → 196 of 237 (+3.8 points) |
+| Ordinary PDFs | 452 → 470 of 541 (+3.3 points) | 202 → 205 of 234 (+1.3 points) |
+
+The blend helped on both held-out sets at every k, though at top 10 by less than on dev. Separately, the relevance gate would have refused 27 of the 237 QASPER questions and 3 of the 234 ordinary-PDF questions.
+
+## Top 10 or top 15 passages
+
+With the blend, 100 real Cloudflare answers were graded for each setting:
+
+<Measured
+  source="100 real answers per setting"
+  stats={[
+    { label: "correct answers, top 10 vs top 15", value: "66 vs 65" },
+    { label: "neurons per answer, top 10 vs top 15", value: "16.6 vs 18.5" },
+    { label: "answers a day on 10,000 neurons", value: "~600 vs ~540" },
+  ]}
+/>
+
+Top 15 cost 11% more for no gain, so the app sends 10.
+
+See [What we tried](/evaluation/what-we-tried) for the changes these runs kept or rejected.

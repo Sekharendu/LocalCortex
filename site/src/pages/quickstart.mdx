@@ -1,29 +1,67 @@
 import { Steps, Step } from "../components/Steps";
 import { CardGroup, Card } from "../components/Card";
+import { Callout } from "../components/Callout";
 
 ## Prerequisites
 
 <CardGroup cols={3}>
-  <Card title="Docker">With Docker Compose v2 — runs Qdrant, Ollama and Postgres</Card>
-  <Card title="Node.js 26+ & pnpm">Runs the API server and the web app</Card>
-  <Card title="curl + jq">For the manual smoke checks below</Card>
+  <Card title="Docker">With Docker Compose v2. Runs Qdrant, Ollama and Postgres, and optionally the whole app.</Card>
+  <Card title="Node.js & pnpm">Node 26 (the version in `.nvmrc`) and pnpm, for the API, the web app and the scripts.</Card>
+  <Card title="Internet access">Answers come from the hosted LocalCortex answer service. No Cloudflare account or API key needed.</Card>
 </CardGroup>
 
-## Cloudflare credentials
+## How answers are made
 
-Set `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` securely in the backend shell before `pnpm dev` or Compose. The token needs Workers AI access. Never put them in frontend code or commit secret files. The development API does not load `.env` files automatically. Questions, selected passages (possibly whole small documents), and relevant conversation/rewrite history go to Cloudflare. See [configuration](/reference/configuration).
+Search runs on your machine. The answer itself is written by a model on Cloudflare Workers AI, through LocalCortex's hosted answer service, so you don't need a Cloudflare account or an API key. You sign in with a free LocalCortex account, which comes with a [24-hour usage budget](/accounts#the-usage-meter).
 
-## Set up and run
+To write an answer, your question, the passages picked for it and relevant chat history are sent to Cloudflare. Your files, the search index and your chats stay local. See [Accounts & usage](/accounts#what-leaves-your-machine).
+
+## Run everything in Docker
+
+The quickest route: Docker builds and starts the API and the web app next to the databases.
 
 <Steps>
 
-<Step title="Clone and check your Node version">
+<Step title="Clone">
 
 ```bash
 git clone https://github.com/Sekharendu/LocalCortex.git
 cd LocalCortex
-node --version   # must be v26 or newer
-nvm use          # if you use nvm
+```
+
+</Step>
+
+<Step title="Start the app profile">
+
+```bash
+docker compose --profile app up -d --build
+```
+
+This starts Qdrant, Ollama and Postgres, pulls the `nomic-embed-text` embedding model, downloads the reranker model, applies the database migrations and serves the app on [http://localhost:8080](http://localhost:8080).
+
+<Callout>
+The first run downloads the int8 bge-reranker-v2-m3 model (about 570 MB) into a Docker volume, once. Until it is there, answers still work but use the plain search order.
+</Callout>
+
+</Step>
+
+<Step title="Sign in, add a file, ask">
+
+Open [http://localhost:8080](http://localhost:8080), sign in with Google or GitHub, create a Space, add a `.txt`, `.md`, `.pdf` or `.docx` file with the + button in the message box, and ask a question once it finishes indexing.
+
+</Step>
+
+</Steps>
+
+## Or run it for development
+
+<Steps>
+
+<Step title="Check your Node version and install">
+
+```bash
+nvm use          # reads .nvmrc (Node 26)
+pnpm install
 ```
 
 </Step>
@@ -35,24 +73,29 @@ docker compose up -d
 docker compose ps
 ```
 
-`qdrant`, `ollama` and `postgres` should show `(healthy)` within about 30 seconds. Postgres is published on **5433**, not 5432, so it won't collide with another local Postgres.
+`qdrant`, `ollama` and `postgres` should show `(healthy)` within about 30 seconds. Postgres is published on 5433, not 5432, so it won't collide with another local Postgres.
 
 </Step>
 
 <Step title="Pull the embedding model">
 
-This downloads nomic-embed-text (roughly 274 MB) once and keeps it in a Docker volume. Cloudflare handles generation; no llama3 download is needed.
-
 ```bash
-docker exec -it local-rag-ollama ollama pull nomic-embed-text   # turns text into vectors
+docker exec -it local-rag-ollama ollama pull nomic-embed-text
 ```
+
+This downloads nomic-embed-text (about 274 MB) once and keeps it in a Docker volume. No answer model is downloaded: answers come from Cloudflare.
 
 </Step>
 
-<Step title="Install dependencies and apply migrations">
+<Step title="Point the API at the reranker model">
+
+The API looks for the reranker in `RERANK_MODEL_DIR`: a folder holding `onnx/model_int8.onnx` and the tokenizer files of `onnx-community/bge-reranker-v2-m3-ONNX`. Easiest is to run `docker compose --profile app up reranker-model` once and copy the files out of its volume, or set `RERANK_BACKEND=off` to skip reranking. If the model is missing, the API logs it and keeps the search order.
+
+</Step>
+
+<Step title="Apply the database migrations">
 
 ```bash
-pnpm install
 pnpm db:migrate
 ```
 
@@ -67,24 +110,17 @@ pnpm dev:web     # terminal 2: the UI on http://localhost:5173
 
 </Step>
 
-<Step title="Upload a file and ask it a question">
-
-Open [http://localhost:5173](http://localhost:5173) (the default port; if it's taken, the app uses the next free one and prints the address in terminal 2), open the **Documents** panel from the sidebar footer, drag in a `.txt`, `.md`, `.pdf` or `.docx` file, and ask a question about it once it finishes indexing.
-
-</Step>
-
 </Steps>
 
-## Or exercise the API directly
+## Or call the API directly
+
+`/health` and `/auth/config` are open. Every other route needs the signed-in user's Firebase ID token, which the web app sends for you:
 
 ```bash
 curl -s localhost:3000/health | jq
 
-curl -s -X POST localhost:3000/ingest \
-  -F "file=@data/sample.txt" \
-  -F "strategy=recursive" | jq
-
 curl -s -X POST localhost:3000/query \
+  -H "authorization: Bearer $ID_TOKEN" \
   -H 'content-type: application/json' \
   -d '{"question":"What does the sample say about a fox?"}' | jq
 ```

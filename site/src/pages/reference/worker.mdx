@@ -1,0 +1,111 @@
+import { Callout } from "../../components/Callout";
+import { Steps, Step } from "../../components/Steps";
+
+LocalCortex runs on each user's own computer, but answers come from Cloudflare Workers AI, which needs an API token. Shipping that token in every install would give it to everyone. Instead, a small Cloudflare Worker keeps it as a secret and forwards answer requests for signed-in users only. The code is in `worker/`; setup notes are in `worker/README.md`.
+
+You don't need any of this to use LocalCortex. The Worker is already running for every user; this page explains how it works and how it is deployed.
+
+## What it does
+
+For every answer request, the Worker:
+
+1. **Checks who you are.** The local API forwards your Firebase ID token. The Worker verifies it against Google's public keys (RS256), with issuer `https://securetoken.google.com/<project id>` and audience `<project id>`. No valid token, no answer: `401 {"error":"sign in required"}`.
+2. **Allows only LocalCortex's three models**: Gemma 4 26B, GLM 4.7 Flash and Granite 4.0 Micro. Anything else gets `400 {"error":"model not allowed"}`.
+3. **Caps the answer length.** `max_tokens` is capped at `MAX_OUTPUT_TOKENS` (1,024). Request bodies over 256 KB get `413`.
+4. **Checks your usage budget**, then forwards the request to Workers AI and streams the reply back.
+
+It never passes Cloudflare's own error text back, because it can describe the account or the request.
+
+## The usage ledger
+
+Each user may spend `USER_NEURON_LIMIT` = 400 neurons in any rolling 24 hours.
+
+- The ledger is a Durable Object that `wrangler.toml` sets up on the first deploy.
+- Each call is charged at its real cost, as reported by Workers AI. A call that fails costs nothing.
+- Over the limit, the Worker returns `429 {"error":"usage limit reached","usage":{…}}` with a `Retry-After` header: the seconds until the oldest call leaves the 24-hour window.
+- If the ledger can't be reached, nothing is forwarded and the Worker returns `503`.
+
+All the per-user budgets share one account-wide budget, `GLOBAL_NEURON_LIMIT` = 9,000 neurons in any rolling 24 hours, kept in a shared ledger in the same Durable Object. It stops answers just under Cloudflare's 10,000 free neurons a day, however many accounts exist. When it runs out (or Cloudflare's own allocation does), the Worker returns `429 {"error":"cloudflare daily allocation used up"}` and the app says the free answer allowance is used up for everyone.
+
+Only Google and GitHub sign-ins get answers. A token from any other sign-in method gets `403 {"error":"sign in with Google or GitHub"}`, so nobody can script throwaway email accounts to multiply the per-user budget.
+
+What users see is on [Accounts & usage](/accounts#your-usage-budget).
+
+## Routes
+
+| Route | What it returns |
+|---|---|
+| `GET /health` | `{"ok":true}`. No token needed. |
+| `GET /usage` | The caller's budget: `enabled`, `limit`, `used`, `remaining`, `windowHours`, `nextFreeAt`, `clearAt`, `calls`, `byModel`. Needs a Firebase ID token. The local API's [`GET /usage`](/reference/api#models-and-usage) reads it. |
+| `POST /ai/run/<model>` | The Workers AI reply for one of the three models, streamed. Needs a Firebase ID token. |
+| `POST /interest` | Records that the caller wants to hear about a paid plan, with the email on their token. Once per user. Needs a Firebase ID token. |
+| `GET /admin/demand` | For the operator: users who hit a limit in the last 7 and 30 days, how many asked to be notified, and their emails. Needs the `ADMIN_TOKEN` secret; off without it. |
+
+Each refusal at a limit (yours or the account-wide one) is also recorded once per user and UTC day, in the `Demand` Durable Object. It holds user IDs, days and the emails of users who asked. No questions, answers or files.
+
+## Settings
+
+These are Worker vars in `wrangler.toml`. None of them is secret.
+
+| Var | Default | Purpose |
+|---|---|---|
+| `FIREBASE_PROJECT_ID` | — | The Firebase project whose ID tokens are accepted. |
+| `USER_NEURON_LIMIT` | `400` | Neurons per user in any 24 hours. |
+| `GLOBAL_NEURON_LIMIT` | `9000` | Neurons for all users together in any 24 hours. |
+| `MAX_OUTPUT_TOKENS` | `1024` | Highest `max_tokens` a request may ask for. |
+
+Two secrets are required, set with `wrangler secret put`: `CLOUDFLARE_ACCOUNT_ID`, the account that runs Workers AI, and `CLOUDFLARE_API_TOKEN`, which needs only the Workers AI: Read permission. `ADMIN_TOKEN` is optional: any long random string, needed only to read `GET /admin/demand`.
+
+## Deploying your own
+
+<Steps>
+<Step title="Create a Firebase project">
+
+Turn on Google and GitHub sign-in, and leave Email/Password off. Copy the project ID and the web API key. `worker/README.md` walks through it.
+
+</Step>
+<Step title="Set the Worker's vars">
+
+```powershell
+cd worker
+```
+
+Edit `wrangler.toml`: set `FIREBASE_PROJECT_ID`.
+
+</Step>
+<Step title="Log in and store the secrets">
+
+```powershell
+npx wrangler login
+```
+
+```powershell
+npx wrangler secret put CLOUDFLARE_ACCOUNT_ID
+```
+
+```powershell
+npx wrangler secret put CLOUDFLARE_API_TOKEN
+```
+
+Paste your account ID, then a token with Workers AI: Read permission, when asked.
+
+</Step>
+<Step title="Deploy">
+
+```powershell
+npx wrangler deploy
+```
+
+It prints the Worker's URL, `https://localcortex-proxy.<you>.workers.dev`. Check it with `GET /health`.
+
+</Step>
+<Step title="Point the app at it">
+
+Set `CLOUDFLARE_PROXY_URL` to that URL, with `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY`, in the local app's environment. They override the hosted values the app ships with.
+
+</Step>
+</Steps>
+
+<Callout type="note">
+The local app never holds Cloudflare credentials: every answer goes through the Worker.
+</Callout>

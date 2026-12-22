@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import Header from "../components/Header";
 import Sidebar from "../components/Sidebar";
@@ -37,6 +37,15 @@ export default function DocsLayout({ page, headings, children }: Props) {
     else window.scrollTo(0, 0);
   }, [location.pathname, location.hash]);
 
+  // Phones and tablets get "On this page" as a collapsed <details> above the article.
+  const mobileTocRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    const details = mobileTocRef.current;
+    if (!details) return;
+    // TODO(human): decide when the mobile "On this page" list closes again.
+  }, [location.pathname, location.hash]);
+
   useEffect(() => {
     document.title = page && !isHome ? `${page.title} — LocalCortex` : "LocalCortex";
   }, [page, isHome]);
@@ -50,7 +59,7 @@ export default function DocsLayout({ page, headings, children }: Props) {
         {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
         <Sidebar open={sidebarOpen} onNavigate={() => setSidebarOpen(false)} />
         <div className="docs-content-column">
-          <main className="docs-content">
+          <main className={isHome ? "docs-content is-home" : "docs-content"}>
             {!isHome && page && (
               <div className="page-header">
                 <p className="page-eyebrow">{navGroupLabel(page.path)}</p>
@@ -62,9 +71,10 @@ export default function DocsLayout({ page, headings, children }: Props) {
               </div>
             )}
             {!isHome && headings.length > 0 && (
-              <div className="docs-toc-mobile">
+              <details className="docs-toc-mobile" ref={mobileTocRef}>
+                <summary>On this page</summary>
                 <Toc headings={headings} />
-              </div>
+              </details>
             )}
             <article className="docs-article">{children}</article>
             {!isHome && page && (

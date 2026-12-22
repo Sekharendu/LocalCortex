@@ -1,131 +1,54 @@
+import { Link } from "react-router-dom";
 import { CardGroup, Card } from "../components/Card";
-import demoVideo from "../assets/localcortex-demo.webm";
-
-<div className="hero">
-  <p className="hero-title">LocalCortex</p>
-  <p className="hero-subtitle">Chat with your documents. Local retrieval and storage, Cloudflare answers.</p>
-  <div className="hero-actions">
-    <a className="btn btn-primary" href="/quickstart">Get started</a>
-    <a className="btn btn-secondary" href="https://github.com/Sekharendu/LocalCortex" target="_blank" rel="noreferrer">View on GitHub</a>
-  </div>
-  <div className="hero-visual">
-    <video src={demoVideo} autoPlay muted loop playsInline aria-label="LocalCortex demo: upload a handbook, ask questions, get answers with sources, and a refusal for an off-topic question" />
-  </div>
-</div>
+import { Callout } from "../components/Callout";
+import { Flow } from "../components/Flow";
 
 <section className="landing-section" id="what-is-localcortex">
 
-## What is LocalCortex?
+# What is LocalCortex?
 
-LocalCortex is a Retrieval-Augmented Generation (RAG) pipeline. Ollama embeds documents locally, Qdrant stores the index, and Postgres stores chats. Cloudflare Workers AI generates answers and rewrites follow-ups using Qwen3. **Questions, selected passages (possibly whole small documents), and relevant conversation/rewrite history are sent to Cloudflare.** Backend Cloudflare credentials and internet access are required.
+LocalCortex is a private chat app for your own documents. It runs on your computer: you add files, ask questions, and every answer cites the passages it came from. If your files don't hold the answer, it says so instead of guessing.
 
-<div className="pipeline">{`A. your files ─▶ load ─▶ chunk ─▶ embed (nomic-embed-text) ─▶ Qdrant
-B. question  ─▶ retrieve ─▶ prompt ─▶ Qwen3 (Cloudflare) ─▶ answer + sources`}</div>
-
-</section>
-
-<section className="landing-section" id="why-run-it-locally">
-
-## Why run it locally?
-
-<div className="feature-grid">
-  <div className="feature">
-    <h3>Private</h3>
-    <p>Documents and chats are stored locally; selected evidence and relevant conversation inputs go to Cloudflare for inference.</p>
-  </div>
-  <div className="feature">
-    <h3>Grounded</h3>
-    <p>Answers are built only from retrieved passages, with the sources that supported them shown alongside.</p>
-  </div>
-  <div className="feature">
-    <h3>Honest</h3>
-    <p>When your documents don't cover a question, LocalCortex says so instead of guessing.</p>
-  </div>
-  <div className="feature">
-    <h3>Remembers the conversation</h3>
-    <p>Ask "what about her projects?" after a question about someone, and it knows who you mean.</p>
-  </div>
-</div>
+<Callout>
+**What leaves your machine.** Your question, the passages picked for it (possibly whole small documents) and relevant chat history go to Cloudflare to write the answer. Your files, the search index and your chats stay local. See [Accounts & usage](/accounts#what-leaves-your-machine).
+</Callout>
 
 </section>
 
-<section className="landing-section" id="how-does-it-work">
+<section className="landing-section" id="start-here">
 
-## How does it work?
-
-<ol className="stage-list">
-  <li className="stage">
-    <div>
-      <strong>Ingest</strong>
-      <p>A .txt, .md, .pdf or .docx file is loaded, split into chunks along its natural structure, and embedded.</p>
-    </div>
-  </li>
-  <li className="stage">
-    <div>
-      <strong>Retrieve</strong>
-      <p>A question is embedded and matched against the index; only chunks that clear a calibrated relevance threshold are used.</p>
-    </div>
-  </li>
-  <li className="stage">
-    <div>
-      <strong>Answer</strong>
-      <p>The matched chunks are placed in a prompt and streamed back through Cloudflare Qwen3, citations attached.</p>
-    </div>
-  </li>
-</ol>
-
-<p><a href="/how-it-works/architecture">Read the full architecture →</a></p>
-
-</section>
-
-<section className="landing-section" id="measured-not-guessed">
-
-## Measured, not guessed
-
-The measurements below are historical V1 results with local llama3, not Cloudflare quality or latency validation. V2 has not undergone these evaluations.
-
-<table className="stats-table">
-  <thead>
-    <tr><th>What was tested</th><th>Result</th></tr>
-  </thead>
-  <tbody>
-    <tr><td>Answers correct, read by hand <small>random sample of 52 + 10 questions typed the way users type</small></td><td>61 / 62</td></tr>
-    <tr><td>Questions it should refuse, refused <small>same check</small></td><td>14 / 14</td></tr>
-    <tr><td>Made-up answers on topics missing from the documents <small>hallucination test</small></td><td>0 / 10</td></tr>
-    <tr><td>Right passage found first <small>113 hand-written questions, 5 documents</small></td><td>105 / 113</td></tr>
-    <tr><td>Resume questions answered correctly <small>before → after whole-document context</small></td><td>17 → 22 / 25</td></tr>
-    <tr><td>Off-topic follow-ups that got passages anyway</td><td>0 / 6</td></tr>
-    <tr><td>Answers starting "According to…" or naming files <small>16 checked</small></td><td>0</td></tr>
-    <tr><td>Time per answer on a laptop CPU <small>median</small></td><td>48 s</td></tr>
-  </tbody>
-</table>
-
-<p><a href="/evaluation/measuring-quality">See how these are measured →</a></p>
-
-</section>
-
-<section className="landing-section" id="built-with">
-
-## Built with
-
-<div className="stack-chips">
-  <span className="stack-chip">Ollama</span>
-  <span className="stack-chip">Qdrant</span>
-  <span className="stack-chip">Postgres</span>
-  <span className="stack-chip">LangChain text splitters</span>
-  <span className="stack-chip">Express</span>
-  <span className="stack-chip">React</span>
-</div>
-
-</section>
-
-<section className="landing-section" id="get-started">
-
-## Get started
+## Start here
 
 <CardGroup cols={2}>
-  <Card title="Quickstart" href="/quickstart">Run it locally in about ten minutes.</Card>
-  <Card title="How it works" href="/how-it-works/ingestion">From an uploaded file to an answer with sources.</Card>
+  <Card title="Quickstart" href="/quickstart">Start the stack, sign in and ask your first question.</Card>
+  <Card title="Using the app" href="/using-the-app">Spaces, the composer, live answer steps and sources.</Card>
+  <Card title="Spaces & files" href="/spaces">What a Space holds and which files a chat searches.</Card>
+  <Card title="Accounts & usage" href="/accounts">Signing in and the 24-hour usage budget.</Card>
+</CardGroup>
+
+</section>
+
+<section className="landing-section" id="how-it-works">
+
+## How it works
+
+What happens between dropping in a file and reading an answer. Click a step to read how it works.
+
+<Flow />
+
+<p className="flow-note">Step 1 runs once per file, when you upload it. Every question starts at step 2.</p>
+
+</section>
+
+<section className="landing-section" id="for-developers">
+
+## For developers
+
+<CardGroup cols={2}>
+  <Card title="Architecture" href="/how-it-works/architecture">How the app, local services and the Worker fit together.</Card>
+  <Card title="V2 results" href="/evaluation/v2-results">1,676 graded questions across the three models.</Card>
+  <Card title="HTTP API" href="/reference/api">Every route of the local API.</Card>
+  <Card title="Configuration" href="/reference/configuration">Environment variables and their defaults.</Card>
 </CardGroup>
 
 </section>

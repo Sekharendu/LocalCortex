@@ -7,6 +7,10 @@ import DocsLayout from "./layouts/DocsLayout";
 import CodeBlock from "./components/CodeBlock";
 import NotFound from "./pages/NotFound";
 import { flatPages } from "./nav";
+// Fonts are bundled (no CDN): Inter for text, as on agentskills.io; Plex Mono for code.
+import "@fontsource-variable/inter";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
 import "./styles/global.css";
 
 // Every MDX page under src/pages, keyed by file path. Eager import: pages are

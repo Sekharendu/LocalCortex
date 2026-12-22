@@ -1396,15 +1396,15 @@ code {
 }
 .mani-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: clamp(32px, 5vw, 88px);
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(40px, 6vw, 88px);
 }
 .mani-line {
   font-size: clamp(36px, 5vw, 76px);
   font-weight: 500;
   line-height: 1.05;
   letter-spacing: -0.03em;
+  max-width: 61.5%;
 }
 .mw {
   color: rgba(18, 19, 22, 0.16);
@@ -1421,8 +1421,8 @@ code {
 }
 .memo {
   display: grid;
-  gap: 14px;
-  padding: 22px;
+  gap: 22px;
+  padding: clamp(22px, 3vw, 32px);
   border-radius: 16px;
   background: var(--paper-2);
   border: 1px solid var(--rule-paper);
@@ -1446,9 +1446,25 @@ code {
   font-weight: 500;
   color: var(--ink);
 }
+.memo-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+.memo-head .memo-k {
+  margin-bottom: 8px;
+}
+.memo-rows {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px clamp(20px, 2.5vw, 36px);
+}
 .memo-row {
   display: grid;
-  gap: 4px;
+  align-content: start;
+  gap: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--rule-paper);
 }
@@ -1461,6 +1477,16 @@ code {
 .memo-row a {
   border-bottom: 1px solid currentColor;
   white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .memo-rows {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .memo-rows {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .foot-left {
   display: flex;
@@ -1675,6 +1701,9 @@ code {
   .mani-grid,
   .close-grid {
     grid-template-columns: 1fr;
+  }
+  .mani-line {
+    max-width: none;
   }
   .tile {
     position: relative;

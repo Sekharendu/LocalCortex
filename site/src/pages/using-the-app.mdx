@@ -1,29 +1,57 @@
-## Chats
+## Spaces and chats
 
-Open the app at `http://localhost:5173`. That's the default port: if it's already taken, the app starts on the next free one (such as 5174) and prints the address in the terminal where you ran `pnpm dev:web`. Your chats are listed in the sidebar, grouped into Today, Previous 7 days and Older, and each one has its own link. A new chat is only saved once you send its first message.
+A **Space** is a folder for related files, such as your tax papers or one research project. Each Space has its own chats, and a chat only searches the files in its Space.
 
-Answers appear word by word as the model writes them, with the documents they came from shown as chips underneath. While an answer is being written, the send button turns into a **Stop** button; press it to end the answer early.
+- Open the app: [http://localhost:8080](http://localhost:8080) with Docker, or `http://localhost:5173` in development. With login on, sign in first ([Accounts & usage](/accounts)).
+- Your first Space: every account starts with a General Space.
+- New chat: the button next to a Space. A new chat is saved once you send its first message.
+- Rename or delete: in the Space menu.
+- Find an old chat: <kbd>Ctrl</kbd>+<kbd>K</kbd> (<kbd>Cmd</kbd>+<kbd>K</kbd> on a Mac), or the search button in the sidebar.
 
-The model answers one question at a time. You can switch to another chat while an answer is being written and it keeps going; the other chats show "Answering in another chat…" until it finishes.
+More in [Spaces & files](/spaces).
+
+## Adding files
+
+Press the + button in the message box (Add files) and pick one or more `.txt`, `.md`, `.pdf` or `.docx` files, up to 50 MB each. They go into the current Space.
+
+- Files are indexed one at a time. You can keep chatting while that happens.
+- Adding a file whose name is already in the Space asks first. Adding it again would make a second copy, not replace the first.
+- The Files button at the bottom of the sidebar opens Files in &lt;Space&gt;: every file in the Space, with a drop zone to add more and a delete button for each. Deleting a file removes it from the list and from search.
+
+If a Space has no files yet, a new chat says so under the message box: "This Space has no files yet, so answers have nothing to draw on. Add some with + to get started."
+
+## Asking a question
+
+Type a question and press <kbd>Enter</kbd>. Next to the + button, the Answer model picker chooses who writes the answer:
+
+| Model | In the picker |
+|---|---|
+| Gemma 4 26B (default) | Most accurate |
+| GLM 4.7 Flash | Slower on long answers |
+| Granite 4.0 Micro | Fastest, cheapest |
+
+[Answering & models](/how-it-works/answering) explains the difference, and [V2 results](/evaluation/v2-results) has the measurements.
+
+While the answer is being prepared, a live list shows each step: rewriting a follow-up question, searching, reranking, building the context and writing the answer. After about two seconds each step shows how long it has been running. The answer then appears word by word, with the files it came from shown as chips underneath and the model name and total time below it (for example `Gemma 4 26B · 4.2 s`). The copy button copies the answer.
+
+The app answers one question at a time. You can switch to another chat while an answer is being written; other chats show "Answering in another chat…" until it finishes.
 
 ## Follow-up questions
 
 You can talk to it the way you'd talk to a person:
 
-- **"Who is ABC?"** then **"What about her projects?"**: it works out that "her" means ABC and searches for that.
-- **"How many vacation days do I get?"** then **"Can I carry over what I don't use?"**: the second question is searched together with the first, so it knows you mean vacation days.
+- **"Who is ABC?"** then "What about her projects?": it works out that "her" means ABC and searches for that.
+- **"How many vacation days do I get?"** then "Can I carry over what I don't use?": the second question is searched together with the first, so it knows you mean vacation days.
 - **"What is the capital of France?"**, even right after a real answer: it still says it couldn't find the answer in your documents. A follow-up can't borrow relevance from the question before it.
 
 [Follow-up questions](/how-it-works/memory) explains how this works.
 
-## Uploading documents
+## Stopping, errors and retrying
 
-Open the **Documents** panel from the bottom of the sidebar. Drag files in, or click to browse. Supported: `.txt`, `.md`, `.pdf` and `.docx`.
+While an answer is being written, the send button turns into a Stop button. Press it to end the answer early; the part written so far is kept and marked Stopped. Stopped answers are never used as memory for follow-up questions.
 
-- Files are indexed **one at a time**. You can close the panel while that happens; it keeps going.
-- Uploading a file with the same name as an existing one asks first. Uploading it again would add a second copy, not replace the first.
-- Deleting a document removes it completely: from the list and from the search index.
+If an answer fails, the reason is saved with the message and shown under it with a Retry button, so it is still there when you come back to the chat later. The common reasons have plain wording, for example "Your 24-hour usage limit is used up. Usage in the sidebar shows when it frees up." See [Troubleshooting](/reference/troubleshooting) for what each one means.
 
-## Stopped answers
+## The usage meter
 
-If you press the **Stop** button, or the connection drops, the part of the answer written so far is kept and marked **interrupted**. Ask again to get a full answer. Interrupted answers are never used as memory for follow-up questions.
+With login on, a small ring under the message box shows how much of your rolling 24-hour answer budget you have used, for example `12% used`. Click it for the details. [Accounts & usage](/accounts#the-usage-meter) explains what it shows.

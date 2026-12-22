@@ -335,8 +335,8 @@ function Instrument({ plotRef, live, store, redraw }: { plotRef: React.RefObject
             It knows when your files <span className="grad-text">don't have the answer.</span>
           </h2>
           <p className="inst-lead">
-            Every question is matched against your files first. If nothing scores at least <b>0.63</b>, the model never sees a
-            passage and you get a plain refusal instead of a guess.
+            Every question is matched against your files first. If nothing scores at least <b>0.63</b>, no passage leaves
+            your machine and you get a plain refusal instead of a guess.
           </p>
           <div className="plot-wrap">
             <div className="plot" ref={plotRef}>

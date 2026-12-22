@@ -1,8 +1,86 @@
+import { Callout } from "../../components/Callout";
 import { Measured } from "../../components/Measured";
 
-These measurements describe the historical V1 local llama3 pipeline. They do not verify Cloudflare V2 generation, rewriting, quality or latency.
+Every change below was measured before and after, on the same questions. Some were kept, many were not. V2's experiments used the QASPER and ordinary-PDF dev sets described in [Measuring quality](/evaluation/measuring-quality); V1's used small hand-written sets and local llama3. The dated record of each decision is `docs/decisions.md`.
 
-Every change below was measured with the same scripts before and after, on the same questions. Some were kept, many were not. The full notes are in `SESSION-LOG.md` in the repository.
+## V2: kept
+
+### Hybrid search as the default
+
+On 570 answerable QASPER dev questions, hybrid search (meaning + keyword) put the answer passage in the model's context for 455 questions, against 447 for meaning search alone. With the gate off, the answer was in the top 5 for 357 vs 340. The 0.63 gate is unchanged, and nomic-embed-text was kept (see below). Decided 2026-11-13.
+
+### The local reranker blend
+
+Hybrid search finds 20 candidates, bge-reranker-v2-m3 scores them on your machine, and the two orders are blended 50/50. On QASPER dev questions not used to pick the weight, the answer reached the top 10 for 261 of 320 questions instead of 239. On held-out questions it helped too. See [V2 results](/evaluation/v2-results#the-reranker-on-held-out-questions) and [Reranking](/how-it-works/reranking).
+
+### Top 10 passages, not 15
+
+<Measured
+  source="100 real answers per setting"
+  stats={[
+    { label: "correct answers, top 10 vs top 15", value: "66 vs 65" },
+    { label: "neurons per answer", value: "16.6 vs 18.5" },
+    { label: "answers a day on 10,000 neurons", value: "~600 vs ~540" },
+  ]}
+/>
+
+### Saving chunks in batches
+
+Three SEC filings with 3,178–3,505 chunks failed to upload because one request to Qdrant went over its 32 MB limit. Chunks are now saved in batches of 256, and if a batch fails the file's chunks are removed. All three upload now. Decided 2026-11-15.
+
+## V2: not adopted
+
+| Tried | What happened |
+|---|---|
+| qwen3-embedding 0.6B instead of nomic-embed-text | Lost 4–6 points on 139 questions, and is 2.3× bigger (639 MB vs 274 MB). |
+| 1,200-character chunks | The gain disappeared when the same amount of text was sent to the model. |
+| Dropping reference-list chunks | Top 5: 358 → 359 of 570. Too small to matter. |
+| Headers read from PDF formatting | Looked promising on 46 and 35 questions, but on all 541 ordinary-PDF dev questions the top 5 went 408 → 397 (SEC filings 64 → 56). |
+| "First line › nearest heading" header | Top 5: 38 → 34 of 46. |
+| An improved PDF loader with section → paragraph chunks | +5 points in the top 5 on 116 questions, which may be chance. Not added. |
+| Cloudflare's hosted reranker (bge-reranker-base) | 8 points worse than the local reranker, with request failures. Removed on 2026-11-25. |
+| Prompt B | It added false statements that the passages left something out. Prompt C was chosen instead: 32 of 40 answers adequate, against 29 for the strict V1 prompt. |
+| The answer model as reranker | Best on 100 questions, but one extra Cloudflare call per question, and not confirmed on 541. |
+
+Vectors from these tests lived only in evaluation collections; app data was never touched.
+
+## V2: removed
+
+- **Local llama3 as an answer model** (2026-12-15). Answers come only from the Cloudflare models. Ollama stays for embeddings, and the llama3 tokenizer still estimates the context budget.
+- **Qwen3-30B** was retired by Cloudflare (HTTP 410) and replaced on 2026-11-22 by the three current models.
+
+## Hybrid search before V2
+
+"Hybrid search" combines vector search with old-fashioned keyword search (the kind that counts matching words). It is often recommended for search over documents, and LocalCortex has it built in (`RETRIEVE_MODE=hybrid`). In V1 it was tested on the small handbook sets, and it never beat plain vector search, so plain vector search was the default until V2.
+
+The keyword side kept out-voting a correct vector result:
+
+- **Common words got too much weight.** "If my role ends without any wrongdoing on my part, how much advance warning am I owed?" matched *Open Source Contributions* over *Termination Procedures*, pulled there by everyday words like "part" and "any".
+- **Word forms didn't match.** "paycheck" and "paychecks" counted as different words.
+- **Some terms were split wrongly.** "401(k)" became two separate words.
+- **It ignored how sure the vector search was.** The two results are merged by rank position only. A vector search that was barely sure (0.83 vs 0.81) and one that was very sure (0.83 vs 0.40) looked the same, so a wrong keyword match at #1 could win either way.
+
+<Measured source="retrieval test">
+
+| Test set | Vector search | Hybrid search |
+|---|---|---|
+| Handbook, 58 questions (first try) | **56** right first | 54 right first |
+| 4 documents, 55 questions (first try) | **47** right first | 43 right first |
+| Both sets, after all fixes and task prefixes (113 questions) | **105** | **105** |
+
+</Measured>
+
+After fixing what could be fixed, the two tied at 105 out of 113. With no accuracy gain, the extra parts hybrid needs (a keyword index, a word-statistics file, an extra safety check) weren't worth keeping on by default.
+
+V2 tested again on 570 QASPER dev questions, many more than these 113, and hybrid came out ahead (455 vs 447 answer passages reaching the model; 357 vs 340 in the top 5 with the gate off). So V2 made hybrid the default. The problems listed above are real, but on a larger, more varied set the keyword side helped more often than it hurt.
+
+<Callout type="note">
+In hybrid mode the 0.63 threshold still applies. Hybrid scores aren't on the same 0–1 scale, so a quick vector-only check runs first, and if nothing reaches 0.63 the question gets no passages, exactly as in the default mode.
+</Callout>
+
+## V1 (historical): local llama3
+
+These measurements describe the V1 pipeline, which answered with local llama3 on a CPU. They don't verify V2's Cloudflare models, rewriting, quality or speed. The full notes are in `SESSION-LOG.md`.
 
 The test sets used throughout (sizes and the test machine are in [What it was tested on](/evaluation/measuring-quality#what-it-was-tested-on)):
 
@@ -14,38 +92,38 @@ The test sets used throughout (sizes and the test machine are in [What it was te
 
 "Right first" means the passage that holds the answer was the first search result.
 
-## Kept
+### Kept (V1)
 
-### 1. Task prefixes
+#### 1. Task prefixes
 
 `nomic-embed-text` expects the label `search_query: ` before questions and `search_document: ` before passages. Adding them was the biggest single improvement on the project, and costs nothing.
 
 <Measured
-  source="scripts/evaluate-retrieval.ts (4 documents)"
+  source="4 documents"
   stats={[
     { label: "right first", before: "47 / 55", value: "50 / 55" },
     { label: "right passage in the top 5", before: "54 / 55", value: "55 / 55" },
   ]}
 />
 
-### 2. A measured relevance threshold
+#### 2. A measured relevance threshold
 
 The cut-off of 0.63 comes from running answerable and general-knowledge questions and placing it in the gap between their scores (0.640 vs 0.567). See [Finding the right passages](/how-it-works/retrieval#the-relevance-threshold-when-to-say-i-dont-know).
 
 <Measured
-  source="scripts/calibrate-threshold.ts"
+  source="threshold calibration, 191 questions"
   stats={[
     { label: "real questions refused (of 113)", value: "0" },
     { label: "unrelated questions answered (of 20)", value: "0" },
   ]}
 />
 
-### 3. Keeping headings with their text
+#### 3. Keeping headings with their text
 
 A splitting bug could cut a long section inside its own `##` marker, leaving chunks with nothing but a heading.
 
 <Measured
-  source="scripts/compare-chunking.ts (4 documents)"
+  source="4 documents"
   stats={[
     { label: "chunks", before: "208", value: "117" },
     { label: "heading-only chunks", before: "61", value: "0" },
@@ -53,12 +131,12 @@ A splitting bug could cut a long section inside its own `##` marker, leaving chu
   ]}
 />
 
-### 4. Automatic title headers
+#### 4. Automatic title headers
 
 Documents with fewer than two headings get a "Title › Section" label embedded above each chunk.
 
 <Measured
-  source="scripts/compare-chunking.ts"
+  source="chunking comparison"
   stats={[
     { label: "resume (.txt), right first", before: "5 / 14", value: "8 / 14" },
     { label: "resume (.pdf), right first", before: "5 / 14", value: "9 / 14" },
@@ -68,12 +146,12 @@ Documents with fewer than two headings get a "Title › Section" label embedded 
 
 On structured documents the same label cost one refusal per test set, which is why it's only added when a document has no headings of its own.
 
-### 5. Whole small documents, neighbours for big ones
+#### 5. Whole small documents, neighbours for big ones
 
-The model reads short documents whole, and long ones as matching passages plus the passages around them, with the title page and a 1,200-token cap per document. See [Answering](/how-it-works/answering#what-the-model-reads).
+The model reads short documents whole, and long ones as matching passages plus the passages around them, with the title page and a 1,200-token cap per document (3,200 in V2). See [Answering](/how-it-works/answering#what-the-model-reads).
 
 <Measured
-  source="scripts/check-answers.ts (same questions, old vs new context)"
+  source="same questions, old vs new context"
   stats={[
     { label: "resume questions answered correctly", before: "17 / 25", value: "22 / 25" },
     { label: "all mixed-document questions", before: "119 / 140", value: "125 / 140" },
@@ -85,12 +163,12 @@ A follow-up round added the title page, the per-document cap and a reminder of t
 
 </Measured>
 
-### 6. Rewriting follow-up questions
+#### 6. Rewriting follow-up questions
 
 Questions like "tell me more about her" are rewritten into standalone questions before searching, with guard rails against wrong rewrites. See [Follow-up questions](/how-it-works/memory).
 
 <Measured
-  source="scripts/evaluate-followups.ts"
+  source="follow-up question set"
   stats={[
     { label: "two-turn follow-ups, right first", before: "10 / 13", value: "11 / 13" },
     { label: "three-question pronoun chains", before: "2 / 4", value: "4 / 4" },
@@ -98,13 +176,13 @@ Questions like "tell me more about her" are rewritten into standalone questions 
   ]}
 />
 
-## Built, measured, not the default
+### Built, measured, not the default (V1)
 
-### 7. Hybrid search (vector + keyword)
+#### 7. Hybrid search (vector + keyword)
 
-Still in the code (`RETRIEVE_MODE=hybrid`), but it never beat plain vector search. Common words, plural forms and terms like "401(k)" pulled the keyword side to wrong sections. See [Why plain vector search](/how-it-works/retrieval#why-plain-vector-search-not-hybrid-search).
+On these small V1 sets it never beat plain vector search. (V2 made it the default after a larger test; see above.) Common words, plural forms and terms like "401(k)" pulled the keyword side to wrong sections. See [Hybrid search before V2](#hybrid-search-before-v2).
 
-<Measured source="scripts/evaluate-retrieval.ts">
+<Measured source="retrieval test">
 
 | Test set | Vector | Hybrid |
 |---|---|---|
@@ -114,25 +192,25 @@ Still in the code (`RETRIEVE_MODE=hybrid`), but it never beat plain vector searc
 
 </Measured>
 
-### 8. A different way to merge hybrid results (DBSF)
+#### 8. A different way to merge hybrid results (DBSF)
 
 The default merge uses rank positions only. DBSF combines the actual scores instead, which should let a confident vector result win. It fixed some questions and broke about as many others.
 
 <Measured
-  source="scripts/evaluate-retrieval.ts, right first"
+  source="right passage ranked first"
   stats={[
     { label: "handbook: vector / hybrid / hybrid with DBSF", value: "56 / 55 / 56" },
     { label: "4 documents: vector / hybrid / hybrid with DBSF", value: "47 / 47 / 46" },
   ]}
 />
 
-## Removed
+### Removed (V1)
 
-### 9. Semantic chunking
+#### 9. Semantic chunking
 
 Cuts where the topic seems to change between sentences. It only cuts at `.`, `!` or `?`, so bullet lists were glued together, and the handbook became 48 scraps. It needs one AI call per sentence.
 
-<Measured source="scripts/compare-chunking.ts (handbook + resume)">
+<Measured source="handbook + resume">
 
 | Test | Recursive (default) | Semantic |
 |---|---|---|
@@ -145,36 +223,36 @@ Cuts where the topic seems to change between sentences. It only cuts at `.`, `!`
 
 Recursive stays the default because semantic never answered better: about the same ranking on the handbook but one wrong refusal, clearly worse on the resume, and one AI call per sentence. (Semantic is still available through the API.)
 
-### 10. Detecting headings from plain lines
+#### 10. Detecting headings from plain lines
 
 Treating short Title Case or ALL CAPS lines as headings, for documents without `#` markers. On its own it made the resume slightly worse and changed nothing elsewhere; too easy to mistake an ordinary line for a heading.
 
 <Measured
-  source="scripts/compare-chunking.ts"
+  source="chunking comparison"
   stats={[
     { label: "resume (.txt), right first", before: "5 / 14", value: "4 / 14" },
     { label: "handbook and 4 documents", value: "unchanged" },
   ]}
 />
 
-### 11. Bigger chunks (800 characters) with small leftovers merged
+#### 11. Bigger chunks (800 characters) with small leftovers merged
 
 Fewer, larger chunks, so each one carries more context. It blurred the section boundaries of structured documents, and the model started refusing questions it could answer.
 
 <Measured
-  source="scripts/compare-chunking.ts (handbook)"
+  source="handbook"
   stats={[
     { label: "right first", before: "55 / 58", value: "51 / 58" },
     { label: "answerable questions refused", before: "0", value: "6" },
   ]}
 />
 
-### 12. AI-written context for each chunk (Contextual Retrieval)
+#### 12. AI-written context for each chunk (Contextual Retrieval)
 
 `llama3` wrote a sentence of context for every chunk. Better at putting the right passage first, but far too slow on a CPU, and one vague sentence pushed its chunk out of the results entirely.
 
 <Measured
-  source="scripts/compare-chunking.ts (resume, 7 chunks)"
+  source="resume, 7 chunks"
   stats={[
     { label: "upload time", before: "24 s", value: "218 s" },
     { label: "right first", before: "5 / 14", value: "12 / 14" },

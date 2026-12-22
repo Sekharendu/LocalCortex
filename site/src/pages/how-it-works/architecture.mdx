@@ -1,34 +1,40 @@
 import { ArchitectureDiagram } from "../../components/ArchitectureDiagram";
 
+LocalCortex is split in two. Your files, their search index, your chats and the reranker stay on your machine. Only the answer step runs in the cloud: the local API sends the chosen passages to a small Cloudflare Worker, which checks who you are, keeps track of your usage, and calls the answer model on Cloudflare Workers AI.
+
 ## The pieces
 
 <ArchitectureDiagram />
 
 | Piece | What it does | Where |
 |---|---|---|
-| **Web UI** | The chat app. It calls the API through Vite's dev proxy at `/api/*`, so both share one origin and the app can read the `X-Citations` header without any CORS setup. | `web/` |
-| **Express API** | The only thing the UI talks to: `/health`, `/ingest`, `/query`, `/documents`, `/conversations`. | `src/server.ts` |
-| **Ollama** | Runs `nomic-embed-text` for local embeddings. | Docker, port 11434 |
-| **Cloudflare Workers AI** | Qwen3 generates answers and rewrites follow-ups; receives selected passages and relevant conversation inputs. | Hosted API, backend credentials |
-| **Qdrant** | The vector index. Every chunk has two vectors, `dense` and `sparse`, so both search modes read the same collection. | Docker, port 6333 |
-| **Postgres** | Conversations and messages. Port 5433 so it doesn't clash with another local Postgres. | Docker, port 5433 |
-| **Document store** | A JSON file listing uploaded documents (id, file name, chunk count, collection), so "what have I uploaded?" doesn't need a full Qdrant scan. | `data/documents.json` |
+| **Web UI** | The chat app. In development it calls the API through Vite's proxy at `/api/*`, so both share one origin and the app can read response headers without any CORS setup. In Docker it's served on port 8080. | `web/` |
+| **Express API** | The only thing the UI talks to: Spaces, chats, uploads, search, answers, usage. With login on, every route except `/health` and `/auth/config` needs a Firebase ID token. | `src/server.ts`, port 3000 |
+| **Ollama** | Runs `nomic-embed-text` for the meaning (dense) vectors. | Docker, port 11434 |
+| **Qdrant** | The search index. Every chunk has a `dense` and a `sparse` vector in the same collection, tagged with its Space. | Docker, port 6333 |
+| **Postgres** | Spaces, chats, messages and user accounts. Port 5433 so it doesn't clash with another local Postgres. | Docker, port 5433 |
+| **Local reranker** | `bge-reranker-v2-m3` (int8 ONNX), loaded inside the API process. Re-scores the top 20 matches. | `src/retrieval/localReranker.ts` |
+| **Document store** | A JSON file listing uploaded files (id, name, chunk count, collection, Space), so listing files doesn't need a full Qdrant scan. | `data/documents.json` |
+| **Worker** | Holds the Cloudflare API token, checks the Firebase sign-in, keeps each user's rolling 24-hour usage ledger plus one shared cap for everyone, and allows only the three answer models. | `worker/`, on Cloudflare |
+| **Workers AI** | Runs the answer model you picked: Gemma 4 26B, GLM 4.7 Flash or Granite 4.0 Micro. | Cloudflare |
+| **Firebase Authentication** | Google and GitHub sign-in. The browser signs in; the API and the Worker check the ID token. | Google |
 
 ## A request, end to end
 
-**Uploading a file** (`POST /ingest`):
+**Uploading a file** (`POST /spaces/:id/ingest`):
 
 1. The file is saved to a temp folder and its text is read (`src/ingest/loader.ts`).
 2. The text is cut into chunks (`src/ingest/chunker.ts`); documents without headings get a title header.
-3. Each chunk is turned into a vector by `nomic-embed-text` and stored in Qdrant.
+3. Each chunk gets a dense vector from `nomic-embed-text` and a sparse keyword vector, and is stored in Qdrant in batches of 256, tagged with its Space.
 4. A record is added to the document store, and the temp file is deleted.
 
-**Asking a question** (`POST /conversations/:id/messages`, or `POST /query`):
+**Asking a question** (`POST /conversations/:id/messages`):
 
-1. If it's a follow-up that refers back, Cloudflare Qwen3 rewrites it into a standalone question (`src/generation/rewrite.ts`).
-2. The question is turned into a vector and matched against Qdrant. Nothing above 0.63 means no passages (`src/retrieval/retriever.ts`).
-3. The matched documents are assembled into the prompt: small ones whole, big ones as passages plus neighbours (`src/retrieval/context.ts`).
-4. The prompt goes to Cloudflare Qwen3. The sources are sent in a header, then the answer streams back word by word (`src/rag.ts`).
-5. The question and the answer are saved in Postgres.
+1. If it's a follow-up that refers back, the default answer model rewrites it into a standalone question (`src/generation/rewrite.ts`).
+2. Meaning search and keyword search run together, limited to the chat's Space. If the best meaning match is below 0.63, there are no passages and the app says so (`src/retrieval/retriever.ts`).
+3. The local reranker re-scores the top 20 and keeps 10 (`src/retrieval/localReranker.ts`).
+4. The matched documents are assembled into the prompt: small ones whole, big ones as passages plus neighbours (`src/retrieval/context.ts`).
+5. The prompt goes through the Worker to the answer model. The sources are sent first, then the answer streams back word by word (`src/rag.ts`).
+6. The question and the answer are saved in Postgres.
 
-The user-guide pages explain each stage in plain words: [uploading](/how-it-works/ingestion), [finding passages](/how-it-works/retrieval), [answering](/how-it-works/answering) and [follow-ups](/how-it-works/memory).
+The user-guide pages explain each stage in plain words: [uploading](/how-it-works/ingestion), [finding passages](/how-it-works/retrieval), [reranking](/how-it-works/reranking), [answering](/how-it-works/answering) and [follow-ups](/how-it-works/memory). The Worker has its own page: [Worker](/reference/worker).

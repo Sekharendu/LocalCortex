@@ -10,6 +10,7 @@ const LINKS = [
   { id: "reads", label: "Files" },
   { id: "spaces", label: "Spaces" },
   { id: "measured", label: "Results" },
+  { id: "privacy", label: "Privacy" },
 ];
 
 /** Fixed nav that takes the colours of whichever sheet is under it. */

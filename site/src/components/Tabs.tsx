@@ -1,4 +1,5 @@
 import { Children, isValidElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { CheckIcon, CopyIcon } from "./Icons";
 
 // Code tabs: <Tabs><Tab label="bash">```bash …```</Tab><Tab label="JSON">…</Tab></Tabs>.
 // Picking a tab switches every Tabs block on the page that has a tab with the
@@ -75,8 +76,14 @@ export function Tabs({ children }: { children: ReactNode }) {
             {label}
           </button>
         ))}
-        <button type="button" className="code-tabs-copy" onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+        <button
+          type="button"
+          className={`code-tabs-copy icon-button${copied ? " copied" : ""}`}
+          onClick={copy}
+          aria-label={copied ? "Copied" : "Copy code"}
+          title={copied ? "Copied" : "Copy code"}
+        >
+          {copied ? <CheckIcon /> : <CopyIcon />}
         </button>
       </div>
       <div className="code-tabs-panel" role="tabpanel" ref={panelRef}>
