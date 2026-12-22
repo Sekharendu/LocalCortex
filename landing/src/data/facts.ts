@@ -27,6 +27,7 @@ export const links = {
   answering: `${DOCS}/how-it-works/answering`,
   memory: `${DOCS}/how-it-works/memory`,
   architecture: `${DOCS}/how-it-works/architecture`,
+  leaves: `${DOCS}/accounts#what-leaves-your-machine`,
   quality: `${DOCS}/evaluation/measuring-quality`,
   tried: `${DOCS}/evaluation/what-we-tried`,
   api: `${DOCS}/reference/api`,

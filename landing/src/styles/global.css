@@ -1242,6 +1242,90 @@ main > section:focus,
   color: var(--lavender);
 }
 
+/* ---------- demo boxes (//03 and //07) ---------- */
+/* A ruled box with corner marks; its tabs fill the top edge, the chosen one solid. */
+.page-panel,
+.orbit-panel {
+  position: relative;
+  border: 1px solid var(--line);
+}
+.page-panel {
+  --line: var(--rule-paper);
+  --on: var(--ink);
+  --on-text: var(--paper);
+}
+.page-panel[data-view="cloud"],
+.orbit-panel {
+  --line: var(--rule-dark);
+  --on: var(--gold);
+  --on-text: var(--ink);
+}
+.page-panel::before,
+.page-panel::after,
+.orbit-panel::before,
+.orbit-panel::after {
+  content: "";
+  position: absolute;
+  left: -6px;
+  right: -6px;
+  height: 9px;
+  pointer-events: none;
+  border: solid var(--tick, var(--ink));
+  border-width: 0 1px;
+  background: linear-gradient(var(--tick, var(--ink)), var(--tick, var(--ink))) 0 0 / 9px 1px no-repeat,
+    linear-gradient(var(--tick, var(--ink)), var(--tick, var(--ink))) 100% 0 / 9px 1px no-repeat;
+}
+.page-panel::before,
+.orbit-panel::before {
+  top: -6px;
+}
+.page-panel::after,
+.orbit-panel::after {
+  bottom: -6px;
+  transform: scaleY(-1);
+}
+.orbit-panel {
+  --tick: var(--text);
+}
+.tabs {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font: 500 13px/1 var(--mono);
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+.dark .tabs button,
+[data-view="cloud"] .tabs button {
+  color: var(--muted);
+}
+.tabs button + button {
+  border-left: 1px solid var(--line);
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--on-text);
+  background: var(--on);
+}
+.page-panel .tabs button {
+  flex: 1 1 0;
+}
+.view-n {
+  margin-right: 8px;
+}
+@media (hover: hover) {
+  .tabs button[aria-pressed="false"]:hover {
+    color: var(--ink);
+  }
+  .dark .tabs button[aria-pressed="false"]:hover,
+  [data-view="cloud"] .tabs button[aria-pressed="false"]:hover {
+    color: var(--text);
+  }
+}
+
 /* ---------- //03 spaces ---------- */
 .spaces-title {
   max-width: 26ch;
@@ -1283,32 +1367,15 @@ main > section:focus,
   color: var(--muted);
 }
 .orbit-spin button {
-  width: 44px;
+  min-width: 44px;
   height: 44px;
-}
-.orbit-tabs {
-  display: flex;
-  gap: 6px;
-}
-.orbit-tabs button {
-  flex: 1 1 auto;
-  min-height: 44px;
-  padding: 0 10px;
-  border: 1px solid var(--rule-dark);
-  border-radius: 10px;
-  font: 500 13px/1 var(--mono);
-  white-space: nowrap;
-  color: var(--muted);
-}
-.orbit-tabs button[aria-pressed="true"] {
-  color: var(--ink);
-  background: var(--text);
+  color: var(--text);
 }
 .orbit-k {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 24px 0 8px;
+  padding: 18px 16px 10px;
   font: 12px/1 var(--mono);
   color: var(--muted);
 }
@@ -1325,33 +1392,47 @@ main > section:focus,
 .key-moon {
   background: var(--lavender);
 }
+/* Two rows and three files are kept free, so the box holds still between Spaces. */
+.orbit-chats {
+  min-height: 91px;
+  border-bottom: 1px solid var(--line);
+}
+.orbit-chats li {
+  border-top: 1px solid var(--line);
+}
 .orbit-chats button {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-height: 44px;
-  padding: 10px 14px;
-  border: 1px solid var(--rule-dark);
-  border-radius: 10px;
+  padding: 10px 16px;
   text-align: left;
-  font-size: 15px;
-  line-height: 1.35;
+  font: 13px/1.35 var(--mono);
 }
-.orbit-chats li + li {
-  margin-top: 6px;
+.orbit-chats button::before {
+  content: ">";
+  margin-right: 10px;
+  color: var(--muted);
 }
-.orbit-chats button[aria-pressed="true"] {
-  border-color: var(--gold);
+.orbit-chats button[aria-pressed="true"],
+.orbit-chats button[aria-pressed="true"]::before {
   color: var(--gold);
 }
+.orbit-chats button[aria-pressed="true"] {
+  background: rgb(251 230 180 / 0.08);
+}
 @media (hover: hover) {
-  .orbit-spin button:hover,
-  .orbit-tabs button:not([aria-pressed="true"]):hover {
-    color: var(--text);
+  .orbit-spin button:hover {
+    color: var(--ink);
+    background: var(--gold);
   }
   .orbit-chats button:hover {
-    border-color: var(--gold);
+    color: var(--gold);
   }
 }
 .orbit-files {
+  min-height: 86px;
+  padding: 0 16px 16px;
   font: 13px/1.8 var(--mono);
   color: var(--muted);
 }
@@ -1359,11 +1440,10 @@ main > section:focus,
   color: var(--gold);
 }
 .orbit-result {
-  margin-top: 20px;
-  padding-top: 16px;
-  min-height: 82px;
-  border-top: 1px solid var(--rule-dark);
-  font-size: 15px;
+  padding: 14px 16px;
+  min-height: 92px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
   color: var(--muted);
 }
 .orbit-result b {
@@ -1421,6 +1501,13 @@ main > section:focus,
   }
 }
 @media (max-width: 480px) {
+  .tabs button {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .view-n {
+    display: none;
+  }
   .spaces-facts {
     grid-template-columns: 1fr;
   }
@@ -1587,16 +1674,23 @@ main > section:focus,
   min-height: 100vh;
   display: flex;
   align-items: center;
-  padding: 96px 0;
+  /* The next sheet slides up over this one by --r-sheet, so the bottom padding starts below that. */
+  padding: 80px 0 calc(var(--r-sheet) + 32px);
+}
+.manifesto > .wrap {
+  min-width: 0; /* a flex item: without this the panel's one-line bar widens the page on phones */
+}
+.manifesto .sec-head {
+  margin-bottom: 32px;
 }
 .mani-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: clamp(28px, 3.4vw, 48px) clamp(40px, 6vw, 96px);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+  gap: 28px clamp(40px, 6vw, 96px);
 }
 .mani-line {
-  font-size: clamp(36px, 4.2vw, 64px);
+  align-self: center;
+  font-size: clamp(34px, 4vw, 58px);
   font-weight: 500;
   line-height: 1.05;
   letter-spacing: -0.03em;
@@ -1610,110 +1704,128 @@ main > section:focus,
 }
 .mw.front {
   color: var(--gold-ink);
+}
+.mw-slot {
+  position: relative;
+  white-space: nowrap;
+}
+.mw-real {
+  visibility: hidden;
+}
+.mw-scramble {
+  position: absolute;
+  left: 0;
+  bottom: 0.16em; /* sits the mono word on the headline's baseline */
+  transform-origin: 0 100%;
   font-family: var(--mono);
   font-size: 0.86em;
   letter-spacing: -0.04em;
 }
-.page {
+/* The panel: paper on your side, dark on Cloudflare's. One fixed-width font, so dots keep every line in place. */
+.page-panel {
   margin: 0;
-}
-.page-switch {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.page-switch button {
-  flex: 1;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--rule-paper);
-  border-radius: 10px;
-  font: 500 13px/1.2 var(--mono);
-  color: var(--ink-muted);
-}
-.page-switch button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
-}
-@media (hover: hover) {
-  .page-switch button[aria-pressed="false"]:hover {
-    color: var(--ink);
-    border-color: var(--ink);
-  }
-}
-.page-sheet {
-  padding: clamp(20px, 2.4vw, 32px);
-  background: #fbfaf6;
-  box-shadow: 0 1px 2px rgb(18 19 22 / 0.08), 0 14px 34px rgb(18 19 22 / 0.09);
-  font-size: 15px;
-  line-height: 1.7;
-  color: var(--ink);
+  font: 13px/1.6 var(--mono);
+  transition: background 0.45s var(--ease), color 0.3s;
 }
 .page-file {
-  margin-bottom: 14px;
-  font: 12px/1.7 var(--mono);
-}
-.page-h {
-  margin-top: 10px;
-  font-weight: 600;
-}
-.ln {
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-  padding: 1px 3px;
-  margin: 0 -3px;
-  background-repeat: no-repeat;
-  background-size: 0% 100%;
-  transition: background-size 0.55s var(--ease), color 0.2s;
-}
-/* The bar is the line's own background, so it follows the words however they wrap. */
-.ln-kept {
-  background-image: linear-gradient(var(--ink), var(--ink));
-}
-.ln-sent {
-  background-image: linear-gradient(#f3dfa8, #f3dfa8);
-}
-[data-view="cloud"] .ln {
-  background-size: 100% 100%;
-}
-[data-view="cloud"] .ln-kept {
-  color: var(--ink);
-  user-select: none;
-}
-.page figcaption {
-  margin-top: 14px;
-  display: grid;
-  gap: 4px;
-  font-size: 14px;
+  margin-bottom: 10px;
   color: var(--ink-muted);
 }
-.page-q {
-  color: var(--ink);
+.page-body {
+  padding: 14px 20px 16px;
 }
-.page-q span {
-  margin-right: 4px;
-  font: 12px/1 var(--mono);
+.page-h {
+  font-weight: 500;
+}
+* + .page-h {
+  margin-top: 10px;
+}
+.page-q {
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+}
+.page-q b {
+  font-weight: 400;
   color: var(--gold-ink);
+}
+.page-counts {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+.page-counts > div {
+  padding: 10px 20px 12px;
+}
+.page-counts > div + div {
+  border-left: 1px solid var(--line);
+}
+.cells {
+  display: flex;
+  gap: 3px;
+  margin-top: 6px;
+}
+.cells i {
+  width: 13px;
+  height: 13px;
+  border: 1px solid rgba(18, 19, 22, 0.35);
+  transition: background 0.3s;
+}
+.cells i.on {
+  background: var(--ink);
+}
+.page-panel[data-view="cloud"] {
+  background: var(--dark);
+  color: var(--gold);
+}
+[data-view="cloud"] .kept {
+  color: #767b86;
+  user-select: none;
+}
+[data-view="cloud"] .page-q b {
+  color: var(--gold);
+}
+[data-view="cloud"] .page-counts {
+  color: var(--muted);
+}
+[data-view="cloud"] .cells i {
+  border-color: rgba(251, 230, 180, 0.55);
+}
+[data-view="cloud"] .cells i.on {
+  background: var(--gold);
+}
+.page-panel figcaption {
+  padding: 10px 20px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+[data-view="cloud"] figcaption {
+  color: var(--muted);
 }
 .memo-rows {
   grid-column: 1 / -1;
-  font-size: 14px;
+  /* One dark rule and a wide gap set the facts apart from the demo above. */
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--ink);
+  font-size: 15px;
   color: var(--ink-muted);
   display: grid;
-  grid-template-columns: 1fr 1.3fr 1.7fr;
-  gap: 20px clamp(20px, 2.5vw, 36px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px clamp(28px, 4vw, 64px);
 }
 .memo-row {
   display: grid;
   align-content: start;
   gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--rule-paper);
 }
 .memo-row b {
-  font-family: var(--mono);
-  font-size: 12px;
+  font-size: 20px;
   font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
   color: var(--ink);
 }
 .memo-row a {
@@ -1722,8 +1834,69 @@ main > section:focus,
   white-space: nowrap;
 }
 @media (max-width: 860px) {
+  .mani-grid,
   .memo-rows {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .page-panel {
+    font-size: 12px;
+  }
+  .page-body,
+  .page-q,
+  .page-counts > div,
+  .page-panel figcaption {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .page-counts {
+    font-size: 11px;
+  }
+  .page-counts {
+    grid-template-columns: auto 1fr;
+  }
+  .page-counts > div:nth-child(3) {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+/* Short laptop windows: tighter, so the pinned section still fits (FITS in Manifesto.tsx). */
+@media (min-width: 861px) and (max-height: 859px) {
+  .manifesto {
+    padding: 68px 0 calc(var(--r-sheet) + 20px);
+  }
+  .manifesto .sec-head {
+    margin-bottom: 18px;
+  }
+  .mani-grid {
+    row-gap: 16px;
+  }
+  .page-panel {
+    line-height: 1.45;
+  }
+  .page-q {
+    padding-top: 7px;
+    padding-bottom: 7px;
+  }
+  .page-body {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  * + .page-h {
+    margin-top: 6px;
+  }
+  .page-counts > div {
+    padding-top: 7px;
+    padding-bottom: 9px;
+  }
+  .page-panel figcaption {
+    padding-top: 7px;
+    padding-bottom: 8px;
+  }
+  .memo-rows {
+    margin-top: 22px;
+    padding-top: 18px;
+    line-height: 1.4;
   }
 }
 .foot-left {
@@ -1984,7 +2157,6 @@ main > section:focus,
   }
   .reads-grid,
   .inspect-grid,
-  .mani-grid,
   .close-grid {
     grid-template-columns: 1fr;
   }

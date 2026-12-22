@@ -56,3 +56,5 @@ There is a second, account-wide limit: all users together may spend 9,000 neuron
 Your files, the search index, the reranker and your chats stay on your computer. To write an answer, the local API sends Cloudflare (through the Worker) your question, the selected passages, possibly whole small documents, and relevant chat history. Follow-up questions are rewritten by a model on Cloudflare too, so the rewrite step sends recent chat turns.
 
 These requests pass through the Worker on the way; it checks your sign-in, keeps your usage ledger, and never passes Cloudflare's own error text back. Firebase stores your account: email, display name and sign-in method.
+
+The app sends no analytics. This website (the landing page and these docs) counts visits with Cloudflare Web Analytics, which sets no cookies and collects no personal data.

@@ -176,17 +176,19 @@ export function createPlanets(
       ctx.lineWidth = 1;
       ctx.globalAlpha = big ? 0.22 : 0.16;
       ctx.beginPath();
+      let last: Vec | null = null;
       let pen = false;
       for (let s = 0; s <= 72; s++) {
         const a = (s / 72) * Math.PI * 2;
         const v = turn(turn([Math.cos(a) * 1.6, 0, Math.sin(a) * 1.6], 0, 0.42), p.yaw * 0.6, p.pitch);
-        if (v[2] >= 0 !== front) {
-          pen = false;
-          continue;
+        // Sort whole segments, not points: the one that crosses from back to front must land in one half, or the ring gaps there.
+        const mine = last !== null && last[2] + v[2] >= 0 === front;
+        if (last && mine) {
+          if (!pen) ctx.moveTo(cx + last[0] * r, cy + last[1] * r);
+          ctx.lineTo(cx + v[0] * r, cy + v[1] * r);
         }
-        if (pen) ctx.lineTo(cx + v[0] * r, cy + v[1] * r);
-        else ctx.moveTo(cx + v[0] * r, cy + v[1] * r);
-        pen = true;
+        pen = mine;
+        last = v;
       }
       ctx.stroke();
     };

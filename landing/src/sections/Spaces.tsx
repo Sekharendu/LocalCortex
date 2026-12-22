@@ -72,17 +72,17 @@ export function Spaces() {
             <canvas ref={canvasRef} aria-hidden />
             <div className="orbit-spin">
               <button type="button" aria-label="Spin the planet left" onClick={() => scene.current?.spin(-0.8)}>
-                ←
+                [ ← ]
               </button>
               <span aria-hidden>drag to spin</span>
               <button type="button" aria-label="Spin the planet right" onClick={() => scene.current?.spin(0.8)}>
-                →
+                [ → ]
               </button>
             </div>
           </div>
 
           <div className="orbit-panel">
-            <div className="orbit-tabs" role="group" aria-label="Choose a Space">
+            <div className="tabs" role="group" aria-label="Choose a Space">
               {SPACES.map((s, i) => (
                 <button key={s.name} type="button" aria-pressed={i === pick.space} onClick={() => setPick({ space: i, chat: null })}>
                   {s.name}

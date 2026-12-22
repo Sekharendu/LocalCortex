@@ -1,11 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { gsap, ScrollTrigger, useGSAP, MOTION } from "../lib/gsap";
 import { decodeFrame, reducedMotion } from "../lib/glyphs";
-import { links, newTab, VISITS_URL } from "../data/facts";
-
-// True when the site was built with Cloudflare Web Analytics (scripts/vite-cf-analytics.mjs), so the
-// memo below always says what the page really does.
-const PAGE_ANALYTICS = /^[A-Za-z0-9]{16,64}$/.test(String(import.meta.env.VITE_CF_ANALYTICS_TOKEN ?? "").trim());
+import { SectionHead } from "../components/Text";
+import { links, newTab } from "../data/facts";
 
 const LINE = "Your files stay yours. Only what an answer needs ever leaves, and only to write it.";
 const WORDS = LINE.split(" ");
@@ -22,62 +19,116 @@ const PAGE: { text: string; sent?: boolean; head?: boolean }[] = [
   },
   { text: "Parental leave", head: true },
   { text: "New parents are eligible for 12 weeks of paid leave, taken within the first year." },
-  { text: "Final pay", head: true },
-  { text: "Final paychecks are issued within three business days of the last day worked." },
 ];
 
-/** The same page twice: as you see it, and with every line that is never sent blacked out. */
-function DataPage({ lit }: { lit: boolean }) {
-  // Follows the scroll (the page blacks out as the line above lights up) until someone uses the switch.
-  const [picked, setPicked] = useState<"you" | "cloud" | null>(null);
-  const cloud = (picked ?? (lit ? "cloud" : "you")) === "cloud";
+type View = "you" | "cloud";
+const VIEWS: { id: View; n: string; name: string }[] = [
+  { id: "you", n: "A", name: "What you see" },
+  { id: "cloud", n: "B", name: "What Cloudflare sees" },
+];
+
+// What one answer can send, and how much of it this example uses.
+const SENT = [
+  { name: "question", max: 1, used: 1 },
+  { name: "passages, up to 10", max: 10, used: 1 },
+  { name: "earlier messages, up to 6", max: 6, used: 0 },
+];
+
+const DISSOLVE = "#*+=:";
+/** Text at k = 0, dots at k = 1; in between each letter thins out at its own moment. Keeps every width. */
+function dissolve(text: string, k: number) {
+  return Array.from(text, (ch, i) => {
+    if (ch === " ") return ch;
+    const own = (k - ((i * 37) % 100) / 140) / 0.28;
+    return own <= 0 ? ch : own >= 1 ? "·" : DISSOLVE[Math.floor(own * DISSOLVE.length)];
+  }).join("");
+}
+
+function ViewSwitch({ view, onPick }: { view: View; onPick: (v: View) => void }) {
   return (
-    <figure className="page" data-view={cloud ? "cloud" : "you"} aria-label="What is sent to write an answer">
-      <div className="page-switch" role="group" aria-label="Choose a view of the page">
-        <button type="button" aria-pressed={!cloud} onClick={() => setPicked("you")}>
-          What you see
+    <div className="tabs" role="group" aria-label="Choose a view of the page">
+      {VIEWS.map((v) => (
+        <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => onPick(v.id)}>
+          <span className="view-n" aria-hidden>
+            //{v.n}
+          </span>
+          {v.name}
         </button>
-        <button type="button" aria-pressed={cloud} onClick={() => setPicked("cloud")}>
-          What Cloudflare sees
-        </button>
-      </div>
-      <div className="page-sheet">
-        <p className="page-file">
-          <Line sent={false} cloud={cloud}>
-            employee-handbook.pdf · page 12 of 84
-          </Line>
-        </p>
-        {PAGE.map((l) => (
-          <p key={l.text} className={l.head ? "page-h" : undefined}>
-            <Line sent={!!l.sent} cloud={cloud}>
-              {l.text}
-            </Line>
-          </p>
-        ))}
-      </div>
-      <figcaption>
-        <p className="page-q">
-          <span>also sent</span> “{QUESTION}” and the last few messages of the chat
-        </p>
-        <p>
-          Example page. Each answer sends up to 10 passages, so a very short file could be sent almost whole.
-        </p>
-      </figcaption>
-    </figure>
+      ))}
+    </div>
   );
 }
 
-function Line({ sent, cloud, children }: { sent: boolean; cloud: boolean; children: ReactNode }) {
-  if (sent) return <span className="ln ln-sent">{children}</span>;
-  return (
+/** One page, two views: as you see it, and with every line that is never sent turned to dots. */
+function DataPage({ view, onPick }: { view: View; onPick: (v: View) => void }) {
+  const cloud = view === "cloud";
+  const [k, setK] = useState(cloud ? 1 : 0);
+  const at = useRef({ k });
+
+  // Runs on from wherever the last switch left it, so flicking back and forth never jumps.
+  useGSAP(
+    () => {
+      const to = cloud ? 1 : 0;
+      if (reducedMotion()) {
+        at.current.k = to;
+        setK(to);
+        return;
+      }
+      const tween = gsap.to(at.current, { k: to, duration: 0.65, ease: "none", onUpdate: () => setK(at.current.k) });
+      return () => tween.kill();
+    },
+    { dependencies: [cloud] },
+  );
+
+  const kept = (text: string) => (
     <>
-      <span className="ln ln-kept" aria-hidden={cloud}>
-        {children}
+      <span className="kept" aria-hidden={cloud}>
+        {dissolve(text, k)}
       </span>
       {cloud ? <span className="sr">Not sent.</span> : null}
     </>
   );
+
+  return (
+    <figure className="page-panel" data-view={view} aria-label="What is sent to write an answer">
+      <ViewSwitch view={view} onPick={onPick} />
+      <div className="page-body">
+        <p className="page-file">{kept("employee-handbook.pdf · p. 12")}</p>
+        {PAGE.map((l) => (
+          <p key={l.text} className={l.head ? "page-h" : undefined}>
+            {l.sent ? <span className="sent">{l.text}</span> : kept(l.text)}
+          </p>
+        ))}
+      </div>
+      <p className="page-q">
+        <b aria-hidden>&gt;</b> {QUESTION}
+      </p>
+      <div className="page-counts">
+        {SENT.map((c) => (
+          <div key={c.name}>
+            <span>{c.name}</span>
+            <span className="cells" aria-hidden>
+              {Array.from({ length: c.max }, (_, i) => (
+                <i key={i} className={i < c.used ? "on" : undefined} />
+              ))}
+            </span>
+            <span className="sr">{c.used} in this example</span>
+          </div>
+        ))}
+      </div>
+      <figcaption>Filled squares are sent. A short file or a summary can send it all.</figcaption>
+    </figure>
+  );
 }
+
+/** Squeezes the scrambled word into the real word's width, so the headline never rewraps as it lights up. */
+function fitToSlot(el: HTMLSpanElement | null) {
+  const slot = el?.parentElement;
+  if (el && slot) el.style.transform = `scaleX(${Math.min(1, slot.offsetWidth / el.offsetWidth)})`;
+}
+
+// Windows the whole section fits in. global.css tightens its spacing below 860px high.
+const FITS = "((min-width: 1100px) and (min-height: 740px))";
 
 /** Pinned: one word lights per scroll step, the word at the front scrambles. */
 export function Manifesto() {
@@ -85,22 +136,28 @@ export function Manifesto() {
   const rm = reducedMotion();
   const [n, setN] = useState(rm ? WORDS.length : 0);
   const [front, setFront] = useState("");
+  // Follows the scroll (the page dissolves as the line lights up) until someone uses the switch.
+  const [picked, setPicked] = useState<View | null>(null);
+  const view = picked ?? (n > WORDS.length / 2 ? "cloud" : "you");
 
   // Pin the section; its children (the words) change, the pinned element itself is never tweened.
   useGSAP(
     () => {
       const mm = gsap.matchMedia();
-      mm.add(MOTION.motion, () => {
+      const steps = (vars: ScrollTrigger.Vars) => {
         ScrollTrigger.create({
           trigger: ref.current,
-          start: "top top",
-          end: "+=140%",
-          pin: true,
           scrub: true,
           refreshPriority: -1, // last on the page: measured after the stages above it
           onUpdate: (self) => setN(Math.round(self.progress * WORDS.length)),
+          ...vars,
         });
-      });
+      };
+      mm.add(`${MOTION.motion} and ${FITS}`, () => steps({ start: "top top", end: "+=140%", pin: true }));
+      // Taller than the window (phones, very short windows): a pin would cut it off, so plain scrolling drives it.
+      mm.add(`${MOTION.motion} and (not ${FITS})`, () =>
+        steps({ start: "top 60%", endTrigger: ".page-panel", end: "center center" }),
+      );
       mm.add(MOTION.reduce, () => setN(WORDS.length));
     },
     { scope: ref },
@@ -124,40 +181,49 @@ export function Manifesto() {
 
   return (
     <section ref={ref} id="privacy" className="manifesto paper" data-theme="paper">
-      <div className="wrap mani-grid">
-        <p className="mani-line" aria-label={LINE}>
-          {WORDS.map((w, i) => (
-            <span key={i} aria-hidden className={`mw ${i < n ? "lit" : ""} ${i === n ? "front" : ""}`}>
-              {i === n && front ? front : w}{" "}
-            </span>
-          ))}
-        </p>
-        <DataPage lit={n > WORDS.length / 2} />
-        <div className="memo-rows">
-          <div className="memo-row">
-            <b>Stays on your machine</b>
-            <p>Your files, the search index and your chats, in Docker beside the app.</p>
-          </div>
-          <div className="memo-row">
-            <b>Not used for training</b>
-            <p>
-              LocalCortex trains nothing on your data. Cloudflare says it does not train AI models on what Workers AI
-              processes.{" "}
-              <a href={links.cloudflareData} {...newTab(links.cloudflareData)}>
-                Cloudflare's data usage ↗
-              </a>
-            </p>
-          </div>
-          <div className="memo-row">
-            <b>Your account</b>
-            <p>
-              Sign-in only proves who you are: it knows your email, never your files or chats. If you ask to hear about more
-              usage, your email is kept for that one message. {PAGE_ANALYTICS ? "This page counts visits without cookies or personal data; the app sends no analytics." : "Neither the app nor this page sends analytics."}{" "}
-              {VISITS_URL && "The footer asks LocalCortex's Worker for the visit total. "}
-              <a href={links.architecture} {...newTab(links.architecture)}>
-                Architecture →
-              </a>
-            </p>
+      <div className="wrap">
+        <SectionHead n="07" title="Where your data goes" tag="EXAMPLE PAGE" />
+        <div className="mani-grid">
+          <p className="mani-line" aria-label={LINE}>
+            {WORDS.map((w, i) => (
+              <span key={i} aria-hidden className={`mw ${i < n ? "lit" : ""} ${i === n ? "front" : ""}`}>
+                {i === n && front ? (
+                  <span className="mw-slot">
+                    <span className="mw-real">{w}</span>
+                    <span className="mw-scramble" ref={fitToSlot}>
+                      {front}
+                    </span>
+                  </span>
+                ) : (
+                  w
+                )}{" "}
+              </span>
+            ))}
+          </p>
+          <DataPage view={view} onPick={setPicked} />
+          <div className="memo-rows">
+            <div className="memo-row">
+              <b>Stays on your machine</b>
+              <p>Your files, the search index and your chats.</p>
+            </div>
+            <div className="memo-row">
+              <b>Not used for training</b>
+              <p>
+                We don't, and Cloudflare says the same.{" "}
+                <a href={links.cloudflareData} {...newTab(links.cloudflareData)}>
+                  Its policy ↗
+                </a>
+              </p>
+            </div>
+            <div className="memo-row">
+              <b>Sign-in is only sign-in</b>
+              <p>
+                It sees your name and email, never your files.{" "}
+                <a href={links.leaves} {...newTab(links.leaves)}>
+                  Details →
+                </a>
+              </p>
+            </div>
           </div>
         </div>
       </div>
