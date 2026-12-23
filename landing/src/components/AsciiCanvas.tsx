@@ -15,7 +15,7 @@ type Pulse = { c: number; r: number; t0: number; passage: number };
 
 /**
  * ASCII rendering of the hero picture. Intro: a shock front spreads from the star's head and
- * reveals the picture. Idle: the tail streams. Pointer: every move sends a pulse from the pointer
+ * reveals the picture. Idle: the tail streams. Pointer: every move, click or tap sends a pulse from the pointer
  * that lights the nearest line of text on the page, a question finding its passage.
  */
 export function AsciiCanvas({
@@ -183,10 +183,11 @@ export function AsciiCanvas({
     const io = new IntersectionObserver(([e]) => (s.visible = e.isIntersecting));
     io.observe(cv);
 
-    const onMove = (e: PointerEvent) => {
+    const pulse = (e: PointerEvent) => {
       const art = s.art;
       const now = performance.now();
-      if (!art || now - s.lastPulse < 520) return;
+      // Moves are throttled; a click or tap always answers.
+      if (!art || (e.type === "pointermove" && now - s.lastPulse < 520)) return;
       s.lastPulse = now;
       const rect = cv.getBoundingClientRect();
       const c = (e.clientX - rect.left) / s.cw;
@@ -213,7 +214,8 @@ export function AsciiCanvas({
     };
     window.addEventListener("lc:lift", onLoaded);
     window.addEventListener("lc:loaded", onLoaded);
-    cv.addEventListener("pointermove", onMove);
+    cv.addEventListener("pointermove", pulse);
+    cv.addEventListener("pointerdown", pulse);
     window.addEventListener("wheel", skip, { once: true, passive: true });
     window.addEventListener("keydown", skip, { once: true });
     window.addEventListener("touchstart", skip, { once: true, passive: true });
@@ -225,7 +227,8 @@ export function AsciiCanvas({
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
-      cv.removeEventListener("pointermove", onMove);
+      cv.removeEventListener("pointermove", pulse);
+      cv.removeEventListener("pointerdown", pulse);
       window.removeEventListener("lc:lift", onLoaded);
       window.removeEventListener("lc:loaded", onLoaded);
       window.removeEventListener("wheel", skip);

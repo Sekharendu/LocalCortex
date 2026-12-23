@@ -2787,7 +2787,7 @@ main > section:focus,
   .stage:not(.stage-static) .stage-sticky {
     container: stage / size;
   }
-  @container stage (max-height: 839px) {
+  @container stage (max-height: 929px) {
     .axis-caption,
     .tally {
       display: none;
@@ -2807,19 +2807,26 @@ main > section:focus,
     }
   }
 
-  /* The newest question can take two lines, so the log shows one question at a time. */
+  /* The replay keeps a short list of recent questions, one line each. */
   .log {
-    height: 68px;
+    height: 160px;
   }
-  .log li {
-    border-bottom: 0;
-    padding-bottom: 0;
+  .log li:nth-child(3) {
+    display: grid;
   }
-  .log li:nth-child(n + 2) {
-    display: none;
+  @container stage (max-width: 374px) and (min-height: 720px) and (max-height: 779px) {
+    .plot {
+      height: 18svh;
+    }
   }
-  .log-q {
-    white-space: normal;
+  /* Narrow phones wrap the text above onto more lines, so they need more height for the same list. */
+  @container stage (max-height: 789px) or ((max-width: 374px) and (max-height: 839px)) {
+    .log {
+      height: 100px;
+    }
+    .log li:nth-child(3) {
+      display: none;
+    }
   }
 
   /* Results: one block per model, each number under its own label. */

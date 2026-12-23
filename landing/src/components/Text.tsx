@@ -80,10 +80,11 @@ export function rollFrame(value: string, t: number, per: number, stagger: number
 /**
  * Odometer: each character that changes cycles the density ramp before it lands,
  * left to right with a stagger. Non-digits ("/", "%", ",", ".") land with their neighbours.
+ * It starts once above the bottom 18% of the screen; pinned sections pass margin "0px", since they never scroll there.
  */
-export function Odometer({ value, className, delay = 0 }: { value: string; className?: string; delay?: number }) {
+export function Odometer({ value, className, delay = 0, margin = "0px 0px -18% 0px" }: { value: string; className?: string; delay?: number; margin?: "0px" | "0px 0px -18% 0px" }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, margin: "0px 0px -18% 0px" });
+  const inView = useInView(ref, { once: true, margin });
   const [chars, setChars] = useState<string[]>(() => (reducedMotion() ? [...value] : [...value].map((c) => (/\d/.test(c) ? "0" : c))));
   useGSAP(
     () => {

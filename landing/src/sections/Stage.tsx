@@ -389,12 +389,12 @@ function Instrument({ plotRef, live, store, redraw }: { plotRef: React.RefObject
           </ol>
           <div className="tally">
             <div>
-              <Odometer value={String(tally.cleared).padStart(3, "0")} className="tally-n grad-text" />
+              <Odometer value={String(tally.cleared).padStart(3, "0")} className="tally-n grad-text" margin="0px" />
               <span>cleared the gate</span>
             </div>
             <div className="tally-sep" />
             <div>
-              <Odometer value={String(tally.stopped).padStart(3, "0")} className="tally-n" />
+              <Odometer value={String(tally.stopped).padStart(3, "0")} className="tally-n" margin="0px" />
               <span>stopped at the gate</span>
             </div>
           </div>
