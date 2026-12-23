@@ -85,7 +85,8 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
-  const [panelOpen, setPanelOpen] = useState(true);
+  // On a phone the panel covers the whole screen, so it starts closed there.
+  const [panelOpen, setPanelOpen] = useState(() => window.matchMedia("(min-width: 768px)").matches);
 
   // The queue runner reads the latest uploads without re-subscribing.
   const uploadsRef = useRef(uploads);

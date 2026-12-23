@@ -13,11 +13,13 @@ import { embedBatch } from "../retrieval/embedder.js";
 import { ensureCollection, upsertChunks, type ChunkPoint } from "../retrieval/vectorStore.js";
 import { sparseVectorFor, type SparseVector } from "../retrieval/sparse.js";
 import { getAvgDocLength, recordChunks } from "../retrieval/sparseStats.js";
+import { describeCauses } from "../retrieval/retryRead.js";
 import { addDocument } from "../documentStore.js";
 import { ingestConfig } from "../config.js";
 import type { Chunk } from "../types.js";
 
 const DEFAULT_COLLECTION = process.env.QDRANT_COLLECTION ?? "rag";
+const NO_TEXT_MESSAGE = "No readable text found in this file. Scanned PDFs need text recognition (OCR) first.";
 const DEFAULT_MAX_SIZE = 500;
 const DEFAULT_SIZE = 500;
 const DEFAULT_OVERLAP_PERCENT = 15;
@@ -52,6 +54,8 @@ export type IngestResult =
       documentId: string;
       error: string;
       stage: "load" | "chunk" | "embed" | "upsert" | "persist";
+      /** The file was read fine but holds no text: the user's file, not a server fault. */
+      noText?: true;
     };
 
 function log(msg: string): void {
@@ -90,6 +94,8 @@ export async function ingestDocument(
   try {
     loadResult = await loadDocument(filePath);
   } catch (e) {
+    // The message is for the user; the parser's own reason only goes to the log.
+    console.error(`[ingest] could not read '${sourceName}': ${describeCauses(e)}`);
     return {
       success: false,
       documentId,
@@ -159,7 +165,7 @@ export async function ingestDocument(
   }
   log(`created ${chunks.length} chunks`);
   if (chunks.length === 0) {
-    return { success: true, documentId, chunkCount: 0 };
+    return { success: false, documentId, stage: "chunk", noText: true, error: NO_TEXT_MESSAGE };
   }
 
   // Stage 3: embed (dense via Ollama; sparse is pure/local -- no network call)

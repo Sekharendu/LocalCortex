@@ -28,6 +28,8 @@ export interface AuthState {
   userId: string | null;
   /** Set when /auth/config couldn't be read (API down). */
   error: string | null;
+  /** Why the user was signed out, for the sign-in screen. */
+  notice: string | null;
   /** Sign in (or sign up) with a Google or GitHub account in a popup; returns an error or null. */
   signInWith(provider: SocialProvider): Promise<string | null>;
   signOut(): Promise<void>;
@@ -53,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const auth = useRef<Auth | null>(null);
 
@@ -80,8 +83,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthHandlers({
           // getIdToken refreshes an expired token before handing it out.
           token: async () => (firebaseAuth.currentUser ? firebaseAuth.currentUser.getIdToken() : null),
-          // The API rejected the token (account disabled or deleted): sign out locally.
-          unauthorized: () => void firebaseSignOut(firebaseAuth),
+          // The API rejected the token (expired, or the account is gone): sign out locally.
+          unauthorized: () => {
+            if (!firebaseAuth.currentUser) return;
+            setNotice("Your session expired. Sign in again.");
+            void firebaseSignOut(firebaseAuth);
+          },
         });
         // Fires once with the restored session (or null), then on every sign-in/out.
         unsubscribe = onIdTokenChanged(firebaseAuth, (next) => {
@@ -112,7 +119,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       photoUrl: user?.photoURL ?? null,
       userId: user?.uid ?? null,
       error,
+      notice,
       async signInWith(provider) {
+        setNotice(null);
         if (!auth.current) return "Login isn't ready yet.";
         try {
           await signInWithPopup(auth.current, providerFor(provider));
@@ -126,7 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       retry: () => setAttempt((n) => n + 1),
     }),
-    [status, user, error],
+    [status, user, error, notice],
   );
 
   return <AuthContext.Provider value={store}>{children}</AuthContext.Provider>;
@@ -135,6 +144,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 /** Firebase errors carry a `code` such as "auth/invalid-credential". Null: nothing to show. */
 function friendly(e: unknown): string | null {
   const code = typeof e === "object" && e && "code" in e ? String((e as { code: unknown }).code) : "";
+  // Firebase puts the refused address in the code: "auth/requests-from-referer-http://…-are-blocked."
+  if (code === "auth/unauthorized-domain" || code.startsWith("auth/requests-from-referer")) {
+    console.error("Sign-in refused for this address:", e);
+    return window.location.hostname === "127.0.0.1"
+      ? `Sign-in doesn't work on 127.0.0.1. Open ${window.location.origin.replace("127.0.0.1", "localhost")} instead.`
+      : "Sign-in isn't set up for this address yet.";
+  }
   switch (code) {
     case "auth/too-many-requests":
       return "Too many attempts. Wait a few minutes and try again.";
@@ -143,7 +159,8 @@ function friendly(e: unknown): string | null {
     case "auth/user-disabled":
       return "This account has been disabled.";
     case "auth/operation-not-allowed":
-      return "This sign-in method is turned off for this project (Firebase console → Authentication → Sign-in method).";
+      console.error("Sign-in method is off (Firebase console, Authentication, Sign-in method):", e);
+      return "This sign-in method is turned off. Try the other one.";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request":
       return null; // the user closed the window: not an error
@@ -151,11 +168,10 @@ function friendly(e: unknown): string | null {
       return "The browser blocked the sign-in window. Allow popups for this page and try again.";
     case "auth/account-exists-with-different-credential":
       return "That email already has an account with another sign-in method. Use that one.";
-    case "auth/unauthorized-domain":
-      return "This address isn't allowed to sign in (Firebase console → Authentication → Settings → Authorized domains).";
     case "auth/api-key-not-valid.-please-pass-a-valid-api-key.":
     case "auth/invalid-api-key":
-      return "The Firebase API key is wrong (FIREBASE_API_KEY).";
+      console.error("The Firebase API key is wrong (FIREBASE_API_KEY):", e);
+      return "Sign-in isn't set up correctly on this server.";
   }
   return e instanceof Error ? e.message : String(e);
 }

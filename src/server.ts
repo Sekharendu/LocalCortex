@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
+import { randomUUID } from "node:crypto";
 import multer, { MulterError } from "multer";
 import { tmpdir } from "node:os";
 import { extname } from "node:path";
@@ -79,9 +80,12 @@ app.use(express.json());
 const upload = multer({
   storage: multer.diskStorage({
     destination: tmpdir(),
-    filename: (_req, file, cb) => cb(null, `${process.pid}-${Date.now()}-${file.originalname}`),
+    // The user's own name isn't used on disk: it can repeat, be too long, or hold odd characters.
+    filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname).toLowerCase()}`),
   }),
   limits: { fileSize: MAX_INGEST_BYTES },
+  // Browsers send file names as UTF-8; the default (latin1) turns "résumé" into "rÃ©sumÃ©".
+  defParamCharset: "utf8",
   // Reject what the loader can't read before it's written to disk or ingested; otherwise
   // it fails later as a confusing "502 Ingest failed at stage 'load'".
   fileFilter: (_req, file, cb) => {
@@ -186,18 +190,22 @@ async function ingestInto(spaceId: string, req: Request, res: Response): Promise
     return;
   }
 
-  const strategyRaw = typeof req.body?.strategy === "string" ? req.body.strategy : undefined;
-  const strategy =
-    strategyRaw === "fixed" || strategyRaw === "semantic" || strategyRaw === "recursive"
-      ? strategyRaw
-      : "recursive";
-
   try {
+    const strategy: unknown = req.body?.strategy ?? "recursive";
+    if (strategy !== "fixed" && strategy !== "semantic" && strategy !== "recursive") {
+      res.status(400).json({ error: "unknown strategy (expected one of: fixed, semantic, recursive)" });
+      return;
+    }
     const result = await ingestDocument(req.file.path, {
       strategy,
-      originalName: req.file.originalname,
+      // One spelling per name: macOS sends "é" as two characters, others as one.
+      originalName: req.file.originalname.normalize("NFC"),
       spaceId,
     });
+    if (!result.success && result.noText) {
+      res.status(422).json({ error: result.error });
+      return;
+    }
     if (!result.success) {
       res.status(502).json({ error: `Ingest failed at stage '${result.stage}': ${result.error}` });
       return;

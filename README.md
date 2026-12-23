@@ -29,7 +29,7 @@ V2 uses Cloudflare Workers AI for answers and follow-up rewriting. Embeddings, d
 
 ## Measured, not promised
 
-These are historical V1 measurements with local llama3, not validation of Cloudflare generation. V2 quality and latency have not been evaluated.
+These are historical V1 measurements with local llama3, not validation of Cloudflare generation. The current app's results (three answer models, 1,676 questions) are in [V2 results](site/src/pages/evaluation/v2-results.mdx).
 
 | What was tested | Result |
 |---|---|
@@ -38,7 +38,7 @@ These are historical V1 measurements with local llama3, not validation of Cloudf
 | Hallucination stress test: questions the documents don't answer (`scripts/test-hallucination.ts`) | **10 of 10** refused |
 | Answer time on a laptop CPU, no GPU | **~48 s** median |
 
-The remaining misses are retrieval misses (exact terms such as "GPT-4.1", or slangy wording), not the model inventing answers. The full measurement history is in [`AGENTS.md`](AGENTS.md).
+The remaining misses are retrieval misses (exact terms such as "GPT-4.1", or slangy wording), not the model inventing answers. The measurements are in [what we tried](site/src/pages/evaluation/what-we-tried.mdx).
 
 ## How it works
 
@@ -52,7 +52,7 @@ flowchart LR
         U["Your question"] --> Q
         P[("Postgres<br/>chat history")]
     end
-    Q --> L["Cloudflare Workers AI<br/>Qwen3 answers + rewriting"]
+    Q --> L["Cloudflare Workers AI<br/>Gemma, GLM or Granite: answers + rewriting"]
     P --> L
     L --> A["Answer + sources"]
 ```
@@ -61,7 +61,7 @@ flowchart LR
 2. **Embed and store.** Each chunk is embedded by `nomic-embed-text` in Ollama and stored in Qdrant with both a dense vector and a BM25-style sparse vector.
 3. **Retrieve.** A question is embedded and matched. A calibrated relevance threshold (0.63) decides whether *anything* relevant exists. If nothing clears it, the model is told so and refuses.
 4. **Assemble the context.** A small matching document goes in whole. A long one contributes its best passages plus their neighbours, within the 5000-token prompt budget (estimated with the existing llama3 tokenizer).
-5. **Answer.** Cloudflare Qwen3 answers in plain sentences, streamed token by token. Sources come from retrieval, never from the model, so they can't be made up.
+5. **Answer.** The answer model you pick on Cloudflare (Gemma 4 26B by default) answers in plain sentences, streamed token by token. Sources come from retrieval, never from the model, so they can't be made up.
 
 Follow-ups that point back ("what about part-timers?") are first rewritten into standalone questions, so retrieval works on them like a first question.
 
@@ -79,9 +79,9 @@ cd LocalCortex
 docker compose --profile app up -d
 ```
 
-Then open **http://localhost:8080**. The first `up` pulls `nomic-embed-text`, which is kept in a Docker volume. No llama3 download is needed. Click **Documents** in the sidebar, drop in a file and start asking.
+Then open **http://localhost:8080**. The first `up` pulls `nomic-embed-text`, which is kept in a Docker volume. No llama3 download is needed. Use `localhost`, not `127.0.0.1`: sign-in only works on `localhost`. Sign in with Google or GitHub, drop a file into the **Files** panel and start asking.
 
-The app listens on `127.0.0.1` only: it has no login, so it isn't exposed to your network. `docker compose --profile app down` stops it; your documents and chats stay in Docker volumes.
+The app listens on your computer only, so it isn't exposed to your network. `docker compose --profile app down` stops it; your documents and chats stay in Docker volumes.
 
 <details>
 <summary><b>Run it for development</b> (hot reload, Node.js 26+ and pnpm)</summary>
@@ -113,9 +113,10 @@ Then open **http://localhost:5173**. The development API and the Docker app keep
 
 ### The chat UI
 
-- Chats live in the sidebar, grouped by date, and each has its own URL. New chats are titled from their first message.
+- **Spaces** hold files and chats. A chat only searches its own Space's files.
+- Chats live in the sidebar under their Space, and each has its own URL. New chats are titled from their first message.
 - Answers stream in with their sources as chips underneath. **Stop** cancels generation and keeps the partial answer.
-- The **Documents** panel takes `.pdf`, `.docx`, `.md` and `.txt` by drag and drop. It shows indexing progress and lets you delete files.
+- The **Files** panel takes `.pdf`, `.docx`, `.md` and `.txt` by drag and drop. It shows indexing progress and lets you delete files. A file with no readable text, such as a scanned PDF, is refused with the reason.
 - Fonts are bundled without a CDN. Answers and follow-up rewriting require internet access to Cloudflare.
 
 ### The API
@@ -132,6 +133,15 @@ Everything the UI does is available over a small JSON API: `localhost:3000` in d
 | `GET` `POST` | `/conversations` | List chats, or start one |
 | `GET` `PATCH` `DELETE` | `/conversations/:id` | Read, rename or delete a chat |
 | `POST` | `/conversations/:id/messages` | Send a message and stream the answer, with memory of the chat |
+| `GET` `POST` | `/spaces` | List Spaces, or create one |
+| `GET` `PATCH` `DELETE` | `/spaces/:id` | Read, rename or delete a Space (with its files and chats) |
+| `GET` `POST` | `/spaces/:id/conversations` | List or start chats in a Space |
+| `GET` | `/spaces/:id/documents` | List a Space's files |
+| `POST` | `/spaces/:id/ingest` | Upload a file into a Space |
+| `GET` | `/models` | Answer models to choose from |
+| `GET` | `/usage` | Your usage over the last 24 hours |
+| `POST` | `/usage/interest` | Ask to be told when more usage is available |
+| `GET` | `/auth/config` | Whether sign-in is on, and its public settings |
 
 Streamed answers are `text/plain`, and their sources arrive in an `X-Citations` response header (a JSON array). Errors are always JSON `{ error }`.
 
@@ -141,7 +151,7 @@ Streamed answers are `text/plain`, and their sources arrive in an `X-Citations` 
 | Method | Path | Body | Response | Statuses |
 |---|---|---|---|---|
 | `GET` | `/health` | — | `{ ollama, qdrant, postgres }` | `200` |
-| `POST` | `/ingest` | `multipart/form-data`: `file` (required; .txt, .md, .pdf, .docx), `strategy` ∈ {fixed, semantic, recursive} (default `recursive`) | `{ documentId, chunkCount }` | `200`, `400` (no file, or unsupported type), `413` (too large), `502` (pipeline failed, names the stage) |
+| `POST` | `/ingest` | `multipart/form-data`: `file` (required; .txt, .md, .pdf, .docx), `strategy` ∈ {fixed, semantic, recursive} (default `recursive`) | `{ documentId, chunkCount }` | `200`, `400` (no file, unsupported type, or unknown `strategy`), `413` (too large), `422` (no readable text in the file), `502` (pipeline failed, names the stage) |
 | `POST` | `/query` | `{ question: string, stream?: boolean, topK?: number, scoreThreshold?: number, collection?: string }` | non-stream: `{ answer, chunks, citations }`; stream: `text/plain; charset=utf-8` + `X-Citations` header | `200`, `400` (missing question), `503` (infra failure) |
 | `GET` | `/documents` | — | `{ documents: DocumentRecord[] }` (default collection, newest first) | `200`, `500` |
 | `DELETE` | `/documents/:id` | — | `{ deleted: DocumentRecord }` | `200`, `404`, `502` (Qdrant delete failed; the record is restored so the stores never drift) |
@@ -151,6 +161,17 @@ Streamed answers are `text/plain`, and their sources arrive in an `X-Citations` 
 | `PATCH` | `/conversations/:id` | `{ title: string }` | `{ conversation }` | `200`, `400` (blank title), `404` |
 | `DELETE` | `/conversations/:id` | — | `{ deleted: id }` (messages go with it) | `200`, `404` |
 | `POST` | `/conversations/:id/messages` | `{ content: string }` | streamed like `/query` with `stream: true`; both turns are saved | `200`, `400`, `404`, `503` (infra failure before streaming) |
+| `GET` | `/spaces` | — | `{ spaces }` with chat and document counts | `200` |
+| `POST` | `/spaces` | `{ name: string }` (cut to 80 characters) | `{ space }` | `201`, `400` (blank name) |
+| `GET` | `/spaces/:id` | — | `{ space }` | `200`, `404` |
+| `PATCH` | `/spaces/:id` | `{ name: string }` | `{ space }` | `200`, `400`, `404` |
+| `DELETE` | `/spaces/:id` | — | `{ deleted, chats, documents }` | `200`, `404`, `502` (Qdrant delete failed; the Space is kept) |
+| `GET` | `/spaces/:id/conversations` | — | `{ conversations }` | `200`, `404` |
+| `POST` | `/spaces/:id/conversations` | `{ title?: string }` | `{ conversation }` | `201`, `404` |
+| `GET` | `/spaces/:id/documents` | — | `{ documents }` | `200`, `404` |
+| `POST` | `/spaces/:id/ingest` | like `/ingest` | like `/ingest` | like `/ingest`, `404` |
+| `GET` | `/usage` | — | the usage figures, or `{ enabled: false }` when not signed in | `200`, `502` |
+| `POST` | `/usage/interest` | — | `{ ok: true }` | `200`, `404`, `502` |
 
 If the client disconnects mid-answer, generation is cancelled and the partial answer is saved with `status: "interrupted"`.
 
@@ -227,7 +248,7 @@ passage search uses the new `POST /search` endpoint. Rebuild the Docker app with
 | `localcortex_health` | Check Ollama, Qdrant and Postgres reachability |
 | `localcortex_list_documents` | List indexed documents and their IDs |
 | `localcortex_search` | Retrieve passages with source/page metadata; let the MCP client's own model answer |
-| `localcortex_ask` | Have LocalCortex's Cloudflare Qwen3 model answer with citations |
+| `localcortex_ask` | Have LocalCortex's Cloudflare answer model reply with citations |
 | `localcortex_ingest` | Upload a local file using an absolute path on the MCP server's computer |
 | `localcortex_delete_document` | Remove a document and its indexed passages by ID; original file is kept |
 
@@ -267,9 +288,9 @@ is `dense` or `hybrid`. It searches the default collection. Invalid input return
 
 ## Hosted generation and privacy
 
-The fixed generation/rewrite model is `@cf/qwen/qwen3-30b-a3b-fp8`. Cloudflare's [model schema](https://developers.cloudflare.com/workers-ai/models/qwen3-30b-a3b-fp8/) documents a provider default of 2000 output tokens; this application explicitly caps answers at **512 tokens**. Rewrites retain their shorter explicit 48-token cap. The default is prompt C with **15 hits, 3200 context tokens per long document and a 5000-token total budget**. `RAG_PROFILE=legacy` restores the old strict prompt, 5 hits, 1200 context and 4096 total; answer output remains explicitly capped at512 in both profiles. These budgets still use the existing approximate llama3 tokenizer, not Qwen's exact tokenizer or hosted window configuration.
+You pick the answer model in the message box: Gemma 4 26B (default), GLM 4.7 Flash or Granite 4.0 Micro (`src/generation/models.ts`). Answers are explicitly capped at **512 tokens**. Rewrites retain their shorter explicit 48-token cap. The default is prompt C with **15 hits, 3200 context tokens per long document and a 5000-token total budget**. `RAG_PROFILE=legacy` restores the old strict prompt, 5 hits, 1200 context and 4096 total; answer output remains explicitly capped at512 in both profiles. These budgets still use the existing approximate llama3 tokenizer, not each model's exact tokenizer or hosted window configuration.
 
-Thinking is disabled by rendering [Qwen's published no-thinking template](https://huggingface.co/Qwen/Qwen3-30B-A3B-FP8/blob/main/tokenizer_config.json) with a closed empty thinking block, using Cloudflare's documented [raw prompt mode](https://developers.cloudflare.com/workers-ai/features/prompting/). No unsupported `enable_thinking` parameter is sent. This combines documented capabilities and has not been verified end to end.
+Gemma and GLM are reasoning models; their thinking is turned off (`enable_thinking: false`) so the output budget goes to the answer.
 
 Selected passages, including whole small documents when context assembly selects them, questions, and relevant conversation/rewrite inputs leave the device for Cloudflare inference. This integration makes no new retention or training guarantees; review [Cloudflare's data policy](https://developers.cloudflare.com/workers-ai/platform/data-usage/). The Cloudflare token stays on the hosted Worker and never reaches your machine. Generation errors do not echo prompts, responses, credentials or raw provider error bodies. `GET /health` still probes only local Ollama, Qdrant and Postgres; it does not verify Cloudflare access.
 
@@ -373,7 +394,7 @@ LocalCortex/
 └── docker-compose.yml    # Qdrant, Ollama, Postgres
 ```
 
-The reasoning behind each design decision, and what was measured and discarded, is in [`AGENTS.md`](AGENTS.md).
+The reasoning behind each design decision, and what was measured and discarded, is in [`docs/decisions.md`](docs/decisions.md).
 
 </details>
 
@@ -384,14 +405,14 @@ The reasoning behind each design decision, and what was measured and discarded, 
 |---|---|---|
 | `failed to connect to the docker API` | Docker isn't running, or is still starting | Open Docker Desktop, wait until it says it's running, then run the command again |
 | `localhost:3000/health` refuses the connection | API not running | `pnpm dev` |
-| `docker compose --profile app up -d` sits at "Waiting" on the first start | It is downloading nomic-embed-text (~274 MB) before starting the API; application and infrastructure images are separate downloads | Watch it with `docker compose logs -f models` in another terminal |
+| `docker compose --profile app up -d` sits at "Waiting" on the first start | It is downloading nomic-embed-text (~274 MB) and the reranker (~570 MB) before starting the API; application and infrastructure images are separate downloads | Watch it with `docker compose logs -f models` in another terminal |
 | `/health` shows `ollama`, `qdrant` or `postgres` as `false` | That container is down or still starting | `docker compose ps`, then `docker compose up -d` |
 | `/conversations` returns `relation "conversations" does not exist` | Migrations not applied | `pnpm db:migrate` |
 | Ingest fails at stage `'embed'` | `nomic-embed-text` not pulled | `docker exec -it local-rag-ollama ollama pull nomic-embed-text` |
 | Questions fail with a Cloudflare generation error | Missing credentials, permissions, connectivity or provider error | Set backend Cloudflare variables; check Workers AI permissions and internet access |
 | `Embedding dimension mismatch` | Embedding model changed without its dimension | Set both `OLLAMA_EMBED_MODEL` and `OLLAMA_EMBED_DIM` |
 | "model runner has unexpectedly stopped" on long runs | Docker's VM ran out of memory | Give Docker more RAM (on Windows, `memory=` in `.wslconfig`) |
-| The Documents panel doesn't match what answers use | `data/documents.json` drifted from Qdrant | `npx tsx scripts/reconcile-documents.ts`, then `--apply` |
+| The Files panel doesn't match what answers use | `data/documents.json` drifted from Qdrant | `npx tsx scripts/reconcile-documents.ts`, then `--apply` |
 | Embedding model and documents gone after `docker compose down -v` | `-v` deletes the volumes | Pull nomic-embed-text again and re-upload |
 
 </details>

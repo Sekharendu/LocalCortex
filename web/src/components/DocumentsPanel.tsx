@@ -5,6 +5,10 @@ import { SUPPORTED_EXTENSIONS, type DocumentRecord } from "../types";
 import { FileText } from "lucide-react";
 import { AlertIcon, CheckIcon, CloseIcon, RetryIcon, TrashIcon, UploadIcon } from "./Icons";
 import { ConfirmDialog } from "./Modal";
+import { chunkLabel } from "../lib/format";
+
+/** The server stores names in this form, so compare them in it too (macOS spells "é" differently). */
+const sameName = (name: string) => name.normalize("NFC");
 
 export function relativeDate(iso: string): string {
   const then = new Date(iso);
@@ -50,7 +54,7 @@ export function UploadRow({ upload }: { upload: Upload }) {
               Indexing · <Elapsed since={upload.startedAt} />
             </>
           )}
-          {upload.status === "done" && `Indexed · ${upload.chunkCount} chunks`}
+          {upload.status === "done" && `Indexed · ${chunkLabel(upload.chunkCount ?? 0)}`}
           {upload.status === "failed" && upload.error}
         </span>
       </div>
@@ -109,8 +113,8 @@ export function DocumentsPanel({ conversationId }: { conversationId: string | nu
   // Re-uploading makes a second copy (ingest isn't idempotent), so ask first.
   function add(files: File[]) {
     if (files.length === 0) return;
-    const taken = new Set([...documents.map((d) => d.source), ...uploads.filter((u) => u.status !== "failed").map((u) => u.file.name)]);
-    const dupes = files.filter((f) => taken.has(f.name)).map((f) => f.name);
+    const taken = new Set([...documents.map((d) => d.source), ...uploads.filter((u) => u.status !== "failed").map((u) => u.file.name)].map(sameName));
+    const dupes = files.filter((f) => taken.has(sameName(f.name))).map((f) => f.name);
     if (dupes.length > 0) setDuplicates({ all: files, dupes });
     else enqueue(files);
   }
@@ -131,7 +135,7 @@ export function DocumentsPanel({ conversationId }: { conversationId: string | nu
   }
 
   // Finished uploads disappear from the queue on their own; the refreshed list already has them.
-  const activeUploads = uploads.filter((u) => u.status !== "done" || !documents.some((d) => d.source === u.file.name));
+  const activeUploads = uploads.filter((u) => u.status !== "done" || !documents.some((d) => sameName(d.source) === sameName(u.file.name)));
   const count = documents.length;
 
   return (
@@ -220,7 +224,7 @@ export function DocumentsPanel({ conversationId }: { conversationId: string | nu
                         {d.source}
                       </span>
                       <span className="doc-meta">
-                        {d.chunkCount} chunks · {cited.has(d.source) ? "cited in this chat" : relativeDate(d.ingestedAt)}
+                        {chunkLabel(d.chunkCount)} · {cited.has(d.source) ? "cited in this chat" : relativeDate(d.ingestedAt)}
                       </span>
                       <span className="doc-confirm-bar">
                         <span className="doc-meta">Delete this file?</span>
@@ -243,7 +247,7 @@ export function DocumentsPanel({ conversationId }: { conversationId: string | nu
                         {d.source}
                       </span>
                       <span className="doc-meta">
-                        {d.chunkCount} chunks · {cited.has(d.source) ? "cited in this chat" : relativeDate(d.ingestedAt)}
+                        {chunkLabel(d.chunkCount)} · {cited.has(d.source) ? "cited in this chat" : relativeDate(d.ingestedAt)}
                       </span>
                     </div>
                     <div className="doc-actions">

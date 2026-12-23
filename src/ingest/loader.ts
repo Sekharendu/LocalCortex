@@ -92,7 +92,7 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
       const documents = [makeDoc(text, { source })];
       return { text, documents, source };
     } catch (e) {
-      throw new DocumentReadError(`Failed to read text file: ${filePath}`, { cause: e });
+      throw new DocumentReadError("The text file could not be read.", { cause: e });
     }
   }
 
@@ -103,7 +103,7 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
       const documents = [makeDoc(text, { source })];
       return { text, documents, source };
     } catch (e) {
-      throw new DocumentReadError(`Failed to read docx file: ${filePath}`, { cause: e });
+      throw new DocumentReadError("The Word file could not be read. It may be damaged or password-protected.", { cause: e });
     }
   }
 
@@ -127,7 +127,7 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
       const text = pageTexts.join("\n");
       return { text, pages, documents, source };
     } catch (e) {
-      throw new DocumentReadError(`Failed to read pdf file: ${filePath}`, { cause: e });
+      throw new DocumentReadError("The PDF could not be read. It may be damaged or password-protected.", { cause: e });
     }
   }
 

@@ -465,6 +465,16 @@ Readability pass (2026-12-20): the docs copy agentskills.io's type exactly, meas
 
 **Manual steps (owner):** turn off Email/Password in the Firebase console; restrict the web API key to the Identity Toolkit and Token Service APIs; run `npx wrangler secret put CLOUDFLARE_ACCOUNT_ID` and redeploy the Worker; set a Cloudflare billing alert. Existing email/password users now get 403 on answers.
 
+## 2026-12-22 — The local reranker runs in its own process
+
+**Decision:** `src/retrieval/rerankWorker.ts` loads the model and scores passages in a child process. `src/retrieval/localReranker.ts` starts it on the first question, keeps the queue (one at a time, four waiting) and talks to it by message. If the process dies, waiting questions use search order and the next question starts a new one. Scores are unchanged.
+
+**Why:** Scoring blocked the API for about 0.4–1.2 seconds at a time, three times per question, so every other request waited. Idle Qdrant connections were also dropped during those pauses, which made some answers fail.
+
+**Alternatives:**
+- **A worker thread.** Tried first and rejected: stopping the thread during a calculation crashed the whole test process. A separate process can be stopped without touching the API.
+- **Smaller batches on the main thread.** Rejected: int8 scores depend slightly on what is in a batch, so the scores would change, and each batch would still block.
+
 ## 2026-12-23 — Ollama runs from a CPU-only image
 
 **Decision:** `docker-compose.yml` uses `alpine/ollama:0.40.25`, pinned by digest, instead of `ollama/ollama:latest`. The health check is `ollama list`, because the image has no `bash`.

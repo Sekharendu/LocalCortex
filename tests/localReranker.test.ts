@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { blendRerank, pairIds, rerankLocal, scoreLocal } from "../src/retrieval/localReranker.js";
+import { blendRerank, pairIds, loadLocalReranker, rerankLocal, scoreLocal } from "../src/retrieval/localReranker.js";
 import { rerankConfig } from "../src/config.js";
 
 const chunk = (i: number) => ({ text: `passage ${i}`, source: "doc.pdf", score: 0.7, chunkIndex: i });
@@ -60,3 +60,36 @@ test.skipIf(!modelPresent)("live: the relevant passage scores far above an unrel
   ]);
   expect(good).toBeGreaterThan(bad + 3);
 }, 120_000);
+
+describe.skipIf(!modelPresent)("live: the reranker process", () => {
+  const passages = Array.from({ length: 20 }, (_, i) => `Policy ${i}. ${"Employees keep their unused days until March. ".repeat(12)}`);
+
+  test("scoring leaves the API process free", async () => {
+    await loadLocalReranker();
+    let last = performance.now(), worst = 0;
+    const timer = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 10);
+    await scoreLocal("Do unused days carry over?", passages);
+    clearInterval(timer);
+    expect(worst).toBeLessThan(250);
+  }, 120_000);
+
+  test("cancelling stops between batches and the next question still works", async () => {
+    const ac = new AbortController();
+    const run = scoreLocal("q", passages, ac.signal);
+    setTimeout(() => ac.abort(), 50);
+    await expect(run).rejects.toMatchObject({ name: "AbortError" });
+    expect(await scoreLocal("q", ["still here"])).toHaveLength(1);
+  }, 120_000);
+
+  test("a killed process falls back to search order, then restarts", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const worker = await loadLocalReranker();
+    const cands = [0, 1, 2].map(chunk);
+    const run = rerankLocal("q", cands, 2);
+    setTimeout(() => void worker.kill("SIGKILL"), 5);
+    expect(await run).toEqual(cands.slice(0, 2));
+    expect(await scoreLocal("q", ["back again"])).toHaveLength(1);
+    expect(await loadLocalReranker()).not.toBe(worker);
+    vi.restoreAllMocks();
+  }, 120_000);
+});

@@ -2,11 +2,18 @@ import { QdrantClient } from "@qdrant/js-client-rest";
 import { CollectionError } from "../errors.js";
 import { embedConfig } from "../config.js";
 import type { ChunkPayload } from "../types.js";
+import { describeCauses, retryRead } from "./retryRead.js";
 import type { SparseVector } from "./sparse.js";
 
 const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
 
 const client = new QdrantClient({ url: QDRANT_URL, checkCompatibility: false });
+
+/** The error callers see names the operation; the reason only goes to the server log. */
+function failed(message: string, cause: unknown): CollectionError {
+  console.error(`[qdrant] ${message}: ${describeCauses(cause)}`);
+  return new CollectionError(message, { cause });
+}
 
 /** Undefined is unrestricted; an empty allowlist deliberately matches nothing. A Space
  * id limits the search to that Space's chunks (payload.spaceId). */
@@ -24,11 +31,11 @@ export async function documentHeaders(collection: string, spaceId?: string): Pro
   let offset: string | number | null | undefined;
   try {
     do {
-      const page = await client.scroll(collection, {
+      const page = await retryRead(() => client.scroll(collection, {
         limit: 128, offset,
         filter: { must: [{ key: "chunkIndex", match: { value: 0 } }, ...(spaceId !== undefined ? [{ key: "spaceId", match: { value: spaceId } }] : [])] },
         with_payload: ["documentId", "source", "text", "section", "chunkIndex", "spaceId"], with_vector: false,
-      });
+      }));
       for (const point of page.points) {
         if (point.payload) {
           const payload = point.payload as unknown as ChunkPayload;
@@ -42,7 +49,7 @@ export async function documentHeaders(collection: string, spaceId?: string): Pro
     } while (offset !== null && offset !== undefined);
     return out;
   } catch (e) {
-    throw new CollectionError(`Failed to read document scope catalog '${collection}'`, { cause: e });
+    throw failed(`Failed to read document scope catalog '${collection}'`, e);
   }
 }
 
@@ -121,7 +128,7 @@ export async function ensureCollection(name: string): Promise<void> {
     });
     await ensureSpaceIndex(name);
   } catch (e) {
-    throw new CollectionError(`Failed to ensure collection '${name}'`, { cause: e });
+    throw failed(`Failed to ensure collection '${name}'`, e);
   }
 }
 
@@ -169,7 +176,7 @@ export async function upsertChunks(collection: string, chunks: ChunkPoint[]): Pr
       const ids = points.slice(0, written).map((p) => p.id);
       await client.delete(collection, { points: ids, wait: true }).catch(() => undefined);
     }
-    throw new CollectionError(`Failed to upsert ${points.length} chunks into '${collection}'`, { cause: e });
+    throw failed(`Failed to upsert ${points.length} chunks into '${collection}'`, e);
   }
 }
 
@@ -198,7 +205,7 @@ export async function searchSimilar(
   }
   let hits;
   try {
-    hits = await client.query(collection, {
+    hits = await retryRead(() => client.query(collection, {
       query: queryVector,
       using: DENSE_VECTOR_NAME,
       limit,
@@ -206,9 +213,9 @@ export async function searchSimilar(
       // Other opt was to bring all the relevant datas in the client side then filtering, but that will be less computatievely optimise. cuz we fetch all, bring all from server to client then throw the irrelevant ones off.
       with_payload: true,
       ...(documentFilter(documentId ? (documentIds === undefined ? [documentId] : documentIds.filter(id => id === documentId)) : documentIds, spaceId)),
-    });
+    }));
   } catch (e) {
-    throw new CollectionError(`Failed to search '${collection}'`, { cause: e });
+    throw failed(`Failed to search '${collection}'`, e);
   }
   return hits.points.map((h) => ({
     id: h.id as string | number,
@@ -268,15 +275,15 @@ export async function hybridSearch(
 
   let hits;
   try {
-    hits = await client.query(collection, {
+    hits = await retryRead(() => client.query(collection, {
       prefetch,
       ...filter,
       query: fusionQuery,
       limit,
       with_payload: true,
-    });
+    }));
   } catch (e) {
-    throw new CollectionError(`Failed hybrid search on '${collection}'`, { cause: e });
+    throw failed(`Failed hybrid search on '${collection}'`, e);
   }
   return hits.points.map((h) => ({
     id: h.id as string | number,
@@ -301,20 +308,20 @@ export async function deleteByDocumentId(collection: string, documentId: string)
       wait: true,
     });
   } catch (e) {
-    throw new CollectionError(`Failed to delete documentId='${documentId}' from '${collection}'`, { cause: e });
+    throw failed(`Failed to delete documentId='${documentId}' from '${collection}'`, e);
   }
 }
 
 /** Number of points (chunks) in the collection that belong to `documentId`. */
 export async function countByDocumentId(collection: string, documentId: string): Promise<number> {
   try {
-    const { count } = await client.count(collection, {
+    const { count } = await retryRead(() => client.count(collection, {
       filter: { must: [{ key: "documentId", match: { value: documentId } }] },
       exact: true,
-    });
+    }));
     return count;
   } catch (e) {
-    throw new CollectionError(`Failed to count documentId='${documentId}' in '${collection}'`, { cause: e });
+    throw failed(`Failed to count documentId='${documentId}' in '${collection}'`, e);
   }
 }
 
@@ -324,27 +331,27 @@ export async function chunksByDocumentId(collection: string, documentId: string)
   try {
     let offset: string | number | null | undefined = undefined;
     do {
-      const page: Awaited<ReturnType<typeof client.scroll>> = await client.scroll(collection, {
+      const page: Awaited<ReturnType<typeof client.scroll>> = await retryRead(() => client.scroll(collection, {
         limit: 256,
         offset,
         filter: { must: [{ key: "documentId", match: { value: documentId } }] },
         with_payload: true,
         with_vector: false,
-      });
+      }));
       for (const p of page.points) if (p.payload) out.push(p.payload as unknown as ChunkPayload);
       offset = page.next_page_offset as string | number | null | undefined;
     } while (offset !== null && offset !== undefined);
   } catch (e) {
-    throw new CollectionError(`Failed to read documentId='${documentId}' from '${collection}'`, { cause: e });
+    throw failed(`Failed to read documentId='${documentId}' from '${collection}'`, e);
   }
   return out.sort((a, b) => a.chunkIndex - b.chunkIndex);
 }
 
 export async function listCollections(): Promise<string[]> {
   try {
-    return (await client.getCollections()).collections.map((c) => c.name);
+    return (await retryRead(() => client.getCollections())).collections.map((c) => c.name);
   } catch (e) {
-    throw new CollectionError("Failed to list collections", { cause: e });
+    throw failed("Failed to list collections", e);
   }
 }
 
@@ -354,12 +361,12 @@ export async function documentIdCounts(collection: string): Promise<Map<string, 
   try {
     let offset: string | number | null | undefined = undefined;
     do {
-      const page: Awaited<ReturnType<typeof client.scroll>> = await client.scroll(collection, {
+      const page: Awaited<ReturnType<typeof client.scroll>> = await retryRead(() => client.scroll(collection, {
         limit: 256,
         offset,
         with_payload: ["documentId"],
         with_vector: false,
-      });
+      }));
       for (const p of page.points) {
         const id = (p.payload as { documentId?: unknown } | null)?.documentId;
         if (typeof id === "string") counts.set(id, (counts.get(id) ?? 0) + 1);
@@ -367,7 +374,7 @@ export async function documentIdCounts(collection: string): Promise<Map<string, 
       offset = page.next_page_offset as string | number | null | undefined;
     } while (offset !== null && offset !== undefined);
   } catch (e) {
-    throw new CollectionError(`Failed to scan documentIds in '${collection}'`, { cause: e });
+    throw failed(`Failed to scan documentIds in '${collection}'`, e);
   }
   return counts;
 }
@@ -378,7 +385,7 @@ export async function ensureSpaceIndex(collection: string): Promise<void> {
     if (!(await client.collectionExists(collection)).exists) return;
     await client.createPayloadIndex(collection, { field_name: "spaceId", field_schema: "keyword", wait: true });
   } catch (e) {
-    throw new CollectionError(`Failed to index spaceId in '${collection}'`, { cause: e });
+    throw failed(`Failed to index spaceId in '${collection}'`, e);
   }
 }
 
@@ -391,18 +398,18 @@ export async function assignUnscopedPoints(collection: string, spaceId: string):
     if (count > 0) await client.setPayload(collection, { payload: { spaceId }, filter, wait: true });
     return count;
   } catch (e) {
-    throw new CollectionError(`Failed to assign unscoped points in '${collection}'`, { cause: e });
+    throw failed(`Failed to assign unscoped points in '${collection}'`, e);
   }
 }
 
 /** Number of points that have no spaceId yet. */
 export async function countUnscopedPoints(collection: string): Promise<number> {
   try {
-    if (!(await client.collectionExists(collection)).exists) return 0;
-    const { count } = await client.count(collection, { filter: { must: [{ is_empty: { key: "spaceId" } }] }, exact: true });
+    if (!(await retryRead(() => client.collectionExists(collection))).exists) return 0;
+    const { count } = await retryRead(() => client.count(collection, { filter: { must: [{ is_empty: { key: "spaceId" } }] }, exact: true }));
     return count;
   } catch (e) {
-    throw new CollectionError(`Failed to count unscoped points in '${collection}'`, { cause: e });
+    throw failed(`Failed to count unscoped points in '${collection}'`, e);
   }
 }
 
@@ -412,6 +419,6 @@ export async function deleteBySpaceId(collection: string, spaceId: string): Prom
     if (!(await client.collectionExists(collection)).exists) return;
     await client.delete(collection, { filter: { must: [{ key: "spaceId", match: { value: spaceId } }] }, wait: true });
   } catch (e) {
-    throw new CollectionError(`Failed to delete spaceId='${spaceId}' from '${collection}'`, { cause: e });
+    throw failed(`Failed to delete spaceId='${spaceId}' from '${collection}'`, e);
   }
 }

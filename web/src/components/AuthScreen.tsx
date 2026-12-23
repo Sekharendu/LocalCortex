@@ -57,7 +57,7 @@ function GitHubIcon() {
 }
 
 function AuthScreen() {
-  const { signInWith } = useAuth();
+  const { signInWith, notice } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -86,7 +86,7 @@ function AuthScreen() {
             Continue with GitHub
           </button>
         </div>
-        {error && <p className="field-error" role="alert">{error}</p>}
+        {(error ?? notice) && <p className="field-error" role="alert">{error ?? notice}</p>}
       </div>
     </Centered>
   );

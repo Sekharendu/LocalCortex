@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Search, X } from "lucide-react";
 import { useChat } from "../state/chat";
 import { chatPath } from "../lib/route";
+import { useFocusTrap } from "../lib/useFocusTrap";
 
 interface SearchProps {
   onClose(): void;
@@ -11,9 +12,14 @@ interface SearchProps {
 export function ChatSearchModal({ onClose, onNavigate }: SearchProps) {
   const { spaces, chats } = useChat();
   const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
 
+  // Focused here, not with autoFocus: that runs first, and `previous` would be the input itself.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    inputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -28,11 +34,11 @@ export function ChatSearchModal({ onClose, onNavigate }: SearchProps) {
 
   return (
     <div className="modal-backdrop search-backdrop" onMouseDown={(e) => e.currentTarget === e.target && onClose()}>
-      <div className="modal search-modal" role="dialog" aria-modal="true" aria-label="Search chats">
+      <div ref={dialogRef} className="modal search-modal" role="dialog" aria-modal="true" aria-label="Search chats">
         <div className="search-field">
           <Search size={16} aria-hidden="true" />
           <input
-            autoFocus
+            ref={inputRef}
             className="search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -58,6 +64,9 @@ export function ChatSearchModal({ onClose, onNavigate }: SearchProps) {
             </li>
           ))}
         </ul>
+        <p className="search-empty" role="status">
+          {results.length === 0 && query.trim() && `No chats match “${query.trim()}”`}
+        </p>
       </div>
     </div>
   );

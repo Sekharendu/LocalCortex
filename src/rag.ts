@@ -1,3 +1,4 @@
+import { smallTalkReply } from "./generation/greeting.js";
 import { retrieve, type RetrievedChunk, type RetrieveOptions } from "./retrieval/retriever.js";
 import { buildPrompt, type HistoryMessage } from "./generation/promptBuilder.js";
 import { generate, generateStream, LEGACY_RAG_SYSTEM_PROMPT } from "./generation/llm.js";
@@ -104,7 +105,8 @@ export async function retrieveForQuestion(
   const requestedTopK = retrieveOptions.topK;
   retrieveOptions.topK ??= settings.topK;
   signal?.throwIfAborted();
-  const previousQuestion = [...history].reverse().find((m) => m.role === "user")?.content;
+  // "hi" or "thanks" is not a question this one could be following up on.
+  const previousQuestion = [...history].reverse().find((m) => m.role === "user" && !smallTalkReply(m.content))?.content;
   const documentScope = retrieveOptions.documentScope ?? await resolveDocumentScope(
     scopeQuestion(question, history.filter(m => m.role === "user").map(m => m.content)),
     retrieveOptions.collection ?? retrievalConfig.collection,
@@ -281,11 +283,14 @@ export async function answerQuestionStream(
  * then takes the normal path unchanged. Eager like retrieveForQuestion: the document
  * listing and chunk reads happen here, so a Qdrant outage is a pre-stream failure.
  * An explicit documentScope (evaluation) is a retrieval constraint: skip summaries then.
+ * A bare greeting or thanks (src/generation/greeting.ts) gets its fixed reply here too.
  */
 async function summarySetup(question: string, opts: AskOptions, stream: boolean): Promise<SummarySetup | null> {
   if (opts.documentScope) return null;
   const collection = opts.collection ?? retrievalConfig.collection;
   opts.signal?.throwIfAborted();
+  const reply = smallTalkReply(question);
+  if (reply) return messageSetup(reply);
   const plan = await planSummary(question, opts.history ?? [], { collection, spaceId: opts.spaceId });
   if (!plan) return null;
   if (plan.kind === "message") return messageSetup(plan.text);

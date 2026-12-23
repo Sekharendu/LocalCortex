@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useFocusTrap } from "../lib/useFocusTrap";
 
 interface NameProps {
   title: string;
@@ -17,6 +18,8 @@ export function NameDialog({ title, label, initial = "", confirmLabel, maxLength
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  useFocusTrap(dialogRef);
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
 
@@ -45,7 +48,7 @@ export function NameDialog({ title, label, initial = "", confirmLabel, maxLength
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" onSubmit={(e) => void submit(e)}>
+      <form ref={dialogRef} className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" onSubmit={(e) => void submit(e)}>
         <h2 id="modal-title">{title}</h2>
         <div className="modal-body">
           <label className="field">
@@ -79,6 +82,8 @@ interface ConfirmProps {
 /** A small confirmation dialog. Escape or a backdrop click cancels. */
 export function ConfirmDialog({ title, children, confirmLabel, danger, onConfirm, onCancel }: ConfirmProps) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
 
@@ -98,7 +103,7 @@ export function ConfirmDialog({ title, children, confirmLabel, danger, onConfirm
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title">
+      <div ref={dialogRef} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title">
         <h2 id="modal-title">{title}</h2>
         <div className="modal-body">{children}</div>
         <div className="modal-actions">

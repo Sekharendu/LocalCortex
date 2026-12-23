@@ -1160,6 +1160,14 @@ button:disabled {
 
 .search-results:empty { display: none; }
 
+.search-empty {
+  padding: 16px;
+  color: var(--text-muted);
+  font-size: var(--text-ui);
+}
+
+.search-empty:empty { display: none; }
+
 .search-result {
   display: flex;
   justify-content: space-between;
@@ -2587,4 +2595,38 @@ svg.lucide {
 }
 .menu.menu-beside {
   right: auto;
+}
+
+/* ----- phones: at least 44px to tap (kept last, so it wins over the sizes above) ---- */
+
+@media (max-width: 767px) {
+  .icon-btn,
+  .icon-btn-sm,
+  .add-files-btn,
+  .send-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .auth-social-btn,
+  .auth-submit {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .space-head,
+  .chat-item a {
+    height: 44px;
+  }
+
+  .model-btn,
+  .docs-btn,
+  .new-chat {
+    min-height: 44px;
+  }
+
+  /* No hover on a touch screen: the row's buttons are always there. */
+  .doc-actions {
+    max-width: none;
+  }
 }
