@@ -54,14 +54,14 @@ export function Measured() {
               transition={{ delay: i * 0.12, duration: 0.5 }}
             >
               <span role="cell" className="mt-model">{r.model}</span>
-              <span role="cell">{r.right.toLocaleString("en-US")} / {r.graded.toLocaleString("en-US")}</span>
+              <span role="cell" data-label="right / graded">{r.right.toLocaleString("en-US")} / {r.graded.toLocaleString("en-US")}</span>
               <span role="cell" className="mt-bar">
                 <i style={{ width: `${r.pct}%` }} />
                 <b>{r.pct}%</b>
               </span>
-              <span role="cell">{r.withChunkPct}%</span>
-              <span role="cell">{r.seconds} s</span>
-              <span role="cell">{r.refusedPct.toFixed(1)}%</span>
+              <span role="cell" data-label="grade when found">{r.withChunkPct}%</span>
+              <span role="cell" data-label="avg time">{r.seconds} s</span>
+              <span role="cell" data-label="refused">{r.refusedPct.toFixed(1)}%</span>
             </motion.div>
           ))}
         </div>

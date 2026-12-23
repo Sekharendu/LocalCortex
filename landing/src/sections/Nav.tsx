@@ -6,12 +6,13 @@ import { lockScroll, scrollToId } from "../lib/scroll";
 import { ScrollTrigger, useGSAP } from "../lib/gsap";
 import { NAV_DARK_FROM } from "./Stage";
 
+/** `n` is the number the section shows in its own heading. */
 const LINKS = [
-  { id: "calibration", label: "How it decides" },
-  { id: "reads", label: "Files" },
-  { id: "spaces", label: "Spaces" },
-  { id: "measured", label: "Results" },
-  { id: "privacy", label: "Privacy" },
+  { n: "01", id: "calibration", label: "How it decides" },
+  { n: "02", id: "reads", label: "Files" },
+  { n: "03", id: "spaces", label: "Spaces" },
+  { n: "05", id: "measured", label: "Results" },
+  { n: "07", id: "privacy", label: "Privacy" },
 ];
 
 /** The middle of the 56px bar: whichever sheet is under this line sets the bar's colours. */
@@ -162,12 +163,12 @@ export function Nav() {
 
       <div ref={menuRef} id="menu" className={`menu ${open ? "menu-open" : ""}`} data-lenis-prevent>
         <ol>
-          {LINKS.map((l, i) => (
+          {LINKS.map((l) => (
             <li key={l.id}>
               <a href={`#${l.id}`} onClick={go(l.id)}>
                 <span className="menu-n" aria-hidden>
                   <i>{"//"}</i>
-                  {String(i + 1).padStart(2, "0")}
+                  {l.n}
                 </span>
                 {l.label}
               </a>

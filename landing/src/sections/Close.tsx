@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useGSAP } from "../lib/gsap";
 import { useInView } from "motion/react";
 import { Scramble, Typewriter } from "../components/Text";
@@ -11,6 +11,15 @@ const COMMANDS = [
   "cd LocalCortex",
   "docker compose --profile app up -d",
 ];
+
+/** Lets a long address wrap after a slash instead of in the middle of a word. */
+const breakAtSlashes = (text: string) =>
+  text.split(/(?<=\w\/)/).map((part) => (
+    <Fragment key={part}>
+      {part}
+      <wbr />
+    </Fragment>
+  ));
 
 export function Close() {
   return (
@@ -33,7 +42,7 @@ export function Close() {
               {COMMANDS.map((c, i) => (
                 <div key={c}>
                   <span className="term-prompt">&gt;</span>{" "}
-                  {i === COMMANDS.length - 1 ? <Typewriter text={c} /> : c}
+                  {i === COMMANDS.length - 1 ? <Typewriter text={c} /> : breakAtSlashes(c)}
                 </div>
               ))}
             </div>

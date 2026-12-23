@@ -1690,10 +1690,11 @@ main > section:focus,
 }
 .mani-line {
   align-self: center;
-  font-size: clamp(34px, 4vw, 58px);
+  font-family: var(--display);
+  font-size: clamp(30px, 3.2vw, 48px);
   font-weight: 500;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
+  line-height: 1.12;
+  letter-spacing: -0.04em;
 }
 .mw {
   color: rgba(18, 19, 22, 0.16);
@@ -1715,11 +1716,9 @@ main > section:focus,
 .mw-scramble {
   position: absolute;
   left: 0;
-  bottom: 0.16em; /* sits the mono word on the headline's baseline */
+  bottom: 0;
+  line-height: normal; /* same box as the hidden real word, so both share a baseline */
   transform-origin: 0 100%;
-  font-family: var(--mono);
-  font-size: 0.86em;
-  letter-spacing: -0.04em;
 }
 /* The panel: paper on your side, dark on Cloudflare's. One fixed-width font, so dots keep every line in place. */
 .page-panel {
@@ -2075,10 +2074,6 @@ main > section:focus,
   .contact {
     position: static;
   }
-  .contact-panel {
-    left: 0;
-    right: auto;
-  }
   .hero-grid {
     grid-template-columns: 1fr;
     align-content: start;
@@ -2110,9 +2105,6 @@ main > section:focus,
   .hero-strip li {
     padding-top: 10px;
   }
-  .strip-v {
-    font-size: 13px;
-  }
   .instrument {
     padding-top: 72px;
     align-items: flex-start;
@@ -2124,14 +2116,10 @@ main > section:focus,
   .instrument .sec-head .sec-tag {
     display: none;
   }
-  .inst-lead {
-    font-size: 14px;
-  }
   .plot {
-    height: 24vh;
+    height: 24svh;
   }
   .legend {
-    font-size: 12px;
     gap: 4px 14px;
   }
   .legend em {
@@ -2139,9 +2127,6 @@ main > section:focus,
   }
   .inst-side {
     padding: 12px;
-  }
-  .log {
-    height: 98px;
   }
   .log li:nth-child(n + 3) {
     display: none;
@@ -2191,19 +2176,12 @@ main > section:focus,
   .odo-cell + .odo-cell {
     padding-left: 0;
   }
-  .model-table {
-    overflow-x: auto;
-  }
-  .mt-row {
-    min-width: 640px;
-  }
   .lib a {
     grid-template-columns: 36px 1fr 24px;
   }
   .lib-v {
     grid-column: 2;
     grid-row: 2;
-    font-size: 14px;
   }
   .lib-arrow {
     grid-row: 1;
@@ -2653,9 +2631,6 @@ main > section:focus,
   }
 }
 @media (max-width: 860px) {
-  .race {
-    padding: clamp(88px, 11vw, 160px) 0 clamp(72px, 10vw, 120px);
-  }
   .race-stage,
   .race-hint,
   .race-strip {
@@ -2675,4 +2650,266 @@ main > section:focus,
 }
 .rm .race-list {
   display: block;
+}
+
+/* A step in the list: name and value always show, the reason opens on tap. */
+.rl-step summary {
+  position: relative;
+  padding-right: 32px;
+  list-style: none;
+  cursor: pointer;
+}
+.rl-step summary::-webkit-details-marker {
+  display: none;
+}
+.rl-step summary::after {
+  content: "+";
+  position: absolute;
+  top: 0;
+  right: 4px;
+  font: 20px/1.4 var(--mono);
+  color: var(--muted);
+}
+.rl-step[open] summary::after {
+  content: "−";
+}
+
+/* ---------- phone scale: one set of corners, sizes and gaps for every section ---------- */
+@media (max-width: 860px) {
+  /* Corners: boxes are square. Circles and the sheet curve keep theirs. */
+  .btn,
+  .inst-side,
+  .tile,
+  .tile-pre,
+  .mt-bar,
+  .v1,
+  .term,
+  .contact-panel,
+  .contact-panel a,
+  .rl-item.cloud-first,
+  .rl-item.cloud-last,
+  .rl-pit {
+    border-radius: 0;
+  }
+
+  /* Type: 30 headlines, 20 small titles, 16 body, 14 small text, 12 labels. */
+  .display,
+  .inst-title,
+  .mani-line {
+    font-size: 30px;
+    line-height: 1.12;
+    letter-spacing: -0.04em;
+  }
+  .kind-name,
+  .lib-k,
+  .spaces-facts dt,
+  .memo-row b,
+  .rl-item h3 {
+    font-family: var(--sans);
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+  .spaces-lede,
+  .tile-how,
+  .spaces-facts dd,
+  .memo-rows,
+  .rl-why {
+    font-size: 16px;
+  }
+  .btn,
+  .strip-v,
+  .inst-lead,
+  .log-q,
+  .tile-pre,
+  .orbit-chats button,
+  .orbit-files,
+  .lib-v,
+  .rl-value,
+  .rl-pit,
+  .text-link,
+  .term-body {
+    font-size: 14px;
+  }
+  .strip-k,
+  .gate-label,
+  .zone,
+  .axis,
+  .axis-caption,
+  .legend,
+  .log-v,
+  .tally,
+  .tile-k,
+  .tile-head,
+  .tile-foot,
+  .term-bar,
+  .page-counts,
+  .page-panel figcaption,
+  .rl-n,
+  .rl-pit-tag,
+  .rl-item.cloud-first::before {
+    font-size: 12px;
+  }
+
+  /* Gaps: 80px above and 64px below, plus the strip the next sheet slides over. */
+  .sheet,
+  .race,
+  .rm .race,
+  .manifesto {
+    padding: 80px 0 calc(64px + var(--r-sheet));
+  }
+  .close {
+    padding-bottom: 0;
+  }
+  .sec-head,
+  .manifesto .sec-head {
+    margin-bottom: 32px;
+  }
+  .race-wrap {
+    display: block;
+  }
+
+  .hero-actions {
+    flex-direction: column;
+  }
+  .btn {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .tally div > span:last-child {
+    font-size: 12px;
+  }
+
+  /* The first screens are pinned at 100svh and clip what doesn't fit, so short phones show less.
+     A container query, because the pinned box keeps its height while the browser bars slide away. */
+  .stage:not(.stage-static) .stage-sticky {
+    container: stage / size;
+  }
+  @container stage (max-height: 839px) {
+    .axis-caption,
+    .tally {
+      display: none;
+    }
+  }
+  @container stage (max-height: 769px) {
+    .hero-strip {
+      display: none;
+    }
+  }
+  @container stage (max-height: 719px) {
+    .inst-side {
+      display: none;
+    }
+    .plot {
+      height: 30svh;
+    }
+  }
+
+  /* The newest question can take two lines, so the log shows one question at a time. */
+  .log {
+    height: 68px;
+  }
+  .log li {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  .log li:nth-child(n + 2) {
+    display: none;
+  }
+  .log-q {
+    white-space: normal;
+  }
+
+  /* Results: one block per model, each number under its own label. */
+  .mt-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .mt-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 16px;
+    padding: 20px 0;
+  }
+  .mt-model {
+    font-size: 20px;
+    letter-spacing: -0.02em;
+  }
+  .mt-model,
+  .mt-bar {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .mt-row [data-label] {
+    display: grid;
+    gap: 2px;
+    white-space: nowrap;
+  }
+  .mt-row [data-label]::before {
+    content: attr(data-label);
+    font-size: 12px;
+    color: var(--faint);
+  }
+
+  .v1-cell {
+    align-content: start;
+  }
+
+  .lib a {
+    gap: 2px 16px;
+    padding: 14px 0;
+  }
+
+  /* Links look the same size but answer to a 44px tall tap. */
+  .brand,
+  .text-link,
+  .tile-foot a,
+  .spaces-foot a,
+  .memo-row a {
+    position: relative;
+  }
+  .brand::after,
+  .text-link::after,
+  .tile-foot a::after,
+  .spaces-foot a::after,
+  .memo-row a::after {
+    content: "";
+    position: absolute;
+    inset: 50% -8px auto;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+
+  .foot {
+    margin-top: 64px;
+    padding-bottom: 32px;
+  }
+  .foot nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 16px;
+  }
+  .foot nav > a,
+  .contact button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    border-bottom: 1px solid var(--rule-dark);
+  }
+  .contact-panel {
+    left: 0;
+    width: 100%;
+  }
+  .endmark {
+    padding-left: var(--gutter);
+    padding-right: var(--gutter);
+    font-size: calc((100vw - 2 * var(--gutter)) / 5.9);
+    text-align: left;
+  }
 }

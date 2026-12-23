@@ -1,10 +1,34 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { RollText, SectionHead } from "../components/Text";
 import { CHECKPOINTS, GARAGE, PIT, WAYPOINTS, type Checkpoint } from "../data/race";
 import { inspected } from "../data/facts";
-import { gsap, useGSAP } from "../lib/gsap";
+import { ScrollTrigger, gsap, useGSAP } from "../lib/gsap";
 import { reducedMotion } from "../lib/glyphs";
+
+/** Phones start with every step closed; the reduced-motion list on a wide screen starts open. */
+const PHONE = "(max-width: 860px)";
+
+function Step({ name, value, why, children }: { name: string; value: string; why: string; children?: ReactNode }) {
+  const [startOpen] = useState(() => !window.matchMedia(PHONE).matches);
+  return (
+    <details
+      className="rl-step"
+      open={startOpen}
+      onToggle={(e) => {
+        // The page below moved, so scroll-driven sections need their positions again.
+        if (e.currentTarget.offsetParent) ScrollTrigger.refresh(true);
+      }}
+    >
+      <summary>
+        <h3>{name}</h3>
+        <p className="rl-value">{value}</p>
+      </summary>
+      <p className="rl-why">{why}</p>
+      {children}
+    </details>
+  );
+}
 
 type Pt = { x: number; y: number };
 
@@ -362,11 +386,7 @@ export function Race() {
         <ol className="race-list">
           <li className="rl-item garage">
             <span className="rl-n">00</span>
-            <div>
-              <h3>{GARAGE.name}</h3>
-              <p className="rl-value">{GARAGE.value}</p>
-              <p className="rl-why">{GARAGE.why}</p>
-            </div>
+            <Step name={GARAGE.name} value={GARAGE.value} why={GARAGE.why} />
           </li>
           {CHECKPOINTS.map((c, i) => (
             <motion.li
@@ -378,17 +398,14 @@ export function Race() {
               transition={{ duration: 0.5, ease: [0.2, 0.7, 0.1, 1] }}
             >
               <span className="rl-n">{String(i + 1).padStart(2, "0")}</span>
-              <div>
-                <h3>{c.name}</h3>
-                <p className="rl-value">{c.value}</p>
-                <p className="rl-why">{c.why}</p>
+              <Step name={c.name} value={c.value} why={c.why}>
                 {c.id === "gate" ? (
                   <div className="rl-pit">
                     <span className="rl-pit-tag">pit lane</span> “{PIT.question}” scores {PIT.score.toFixed(3)} &lt; 0.63, is waved off here and gets the
                     plain refusal.
                   </div>
                 ) : null}
-              </div>
+              </Step>
             </motion.li>
           ))}
         </ol>
