@@ -71,6 +71,8 @@ Follow-ups that point back ("what about part-timers?") are first rewritten into 
 
 Nothing to configure: sign-in and answers use the hosted service's public settings in `src/hosted.ts`. `CLOUDFLARE_PROXY_URL`, `FIREBASE_PROJECT_ID` and `FIREBASE_API_KEY` override them if you run your own Worker. Optional `CLOUDFLARE_GEN_TIMEOUT_MS` defaults to `180000`.
 
+**Open Docker Desktop first** and wait until it says it's running (on Linux without Docker Desktop, make sure the Docker service is running). Then run:
+
 ```bash
 git clone https://github.com/Sekharendu/LocalCortex.git
 cd LocalCortex
@@ -380,6 +382,7 @@ The reasoning behind each design decision, and what was measured and discarded, 
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
+| `failed to connect to the docker API` | Docker isn't running, or is still starting | Open Docker Desktop, wait until it says it's running, then run the command again |
 | `localhost:3000/health` refuses the connection | API not running | `pnpm dev` |
 | `docker compose --profile app up -d` sits at "Waiting" on the first start | It is downloading nomic-embed-text (~274 MB) before starting the API; application and infrastructure images are separate downloads | Watch it with `docker compose logs -f models` in another terminal |
 | `/health` shows `ollama`, `qdrant` or `postgres` as `false` | That container is down or still starting | `docker compose ps`, then `docker compose up -d` |

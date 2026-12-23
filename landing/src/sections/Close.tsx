@@ -30,6 +30,7 @@ export function Close() {
           <h2 className="display">
             Three lines, <span className="grad-text">then open localhost:8080.</span>
           </h2>
+          <p className="close-first">Open Docker Desktop first and wait until it says it's running. Then run:</p>
           <div className="term">
             <div className="term-bar">
               <i />

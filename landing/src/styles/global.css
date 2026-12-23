@@ -1967,6 +1967,14 @@ main > section:focus,
 .term-prompt {
   color: var(--gold);
 }
+.close-first {
+  margin-top: 28px;
+  font-size: 16px;
+  max-width: 46em;
+}
+.close-first + .term {
+  margin-top: 16px;
+}
 .close-note {
   margin-top: 16px;
   font-size: 14px;
