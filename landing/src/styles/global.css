@@ -2814,17 +2814,59 @@ main > section:focus,
   .log li:nth-child(3) {
     display: grid;
   }
-  @container stage (max-width: 374px) and (min-height: 720px) and (max-height: 779px) {
-    .plot {
-      height: 18svh;
+  /* Pinned, the replay takes the height that is left above the next sheet, which covers the last
+     --r-sheet of the box. It gives up rows first, then the plot shrinks, so nothing slides under. */
+  .stage:not(.stage-static) {
+    .instrument {
+      padding-bottom: calc(var(--r-sheet) + 14px);
+    }
+    .inst-grid,
+    .inst-main,
+    .plot-wrap,
+    .inst-side {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .inst-grid {
+      align-items: stretch;
+      height: 100%;
+    }
+    .inst-main > *,
+    .plot-wrap > *,
+    .inst-side > * {
+      flex: none;
+    }
+    .inst-main > .plot-wrap {
+      flex: 0 1 auto;
+    }
+    .plot-wrap > .plot {
+      flex: 0 1 auto;
+      min-height: 96px;
+    }
+    .inst-side {
+      flex: 0 1000 auto;
+      min-height: 158px;
+    }
+    .inst-side > .log {
+      flex: 0 1 160px;
+      min-height: 0;
+      container: log / size;
     }
   }
-  /* Narrow phones wrap the text above onto more lines, so they need more height for the same list. */
-  @container stage (max-height: 789px) or ((max-width: 374px) and (max-height: 839px)) {
-    .log {
-      height: 100px;
-    }
+  /* Only whole rows: a row that would be cut off is left out. */
+  @container log (max-height: 13.2em) {
     .log li:nth-child(3) {
+      display: none;
+    }
+  }
+  @container log (max-height: 8.2em) {
+    .log li:nth-child(2) {
+      display: none;
+    }
+  }
+  @container stage (max-height: 719px) {
+    .stage:not(.stage-static) .inst-side {
       display: none;
     }
   }

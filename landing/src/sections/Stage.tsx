@@ -235,6 +235,8 @@ export function Stage() {
     };
     const ro = new ResizeObserver(remeasure);
     ro.observe(sticky);
+    // On phones the plot gives up height when the text above it wraps onto more lines.
+    if (plotRef.current) ro.observe(plotRef.current);
     document.fonts?.ready.then(() => {
       if (alive) remeasure();
     });
