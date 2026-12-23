@@ -1,55 +1,86 @@
-Find the symptom you're seeing, then try the fix. Most problems come from a container that isn't running, a missing model, or a sign-in setting.
+Find the message or symptom you're seeing, then try the fix. Most problems come from a container that isn't running, a missing model, or an expired sign-in.
 
 ## Usage and answer limits
 
-Answers come from Cloudflare through the [Worker](/reference/worker), which keeps a usage budget for each user. When an answer is refused, the app shows a plain sentence instead of the HTTP details.
+Answers come from Cloudflare through the [Worker](/reference/worker), which keeps a usage budget for each user.
 
 | What the app says | What it means | What to do |
 |---|---|---|
-| "Your 24-hour usage limit is used up. Usage in the sidebar shows when it frees up." | You've spent your 400 neurons for the last 24 hours (the Worker returned 429 "usage limit reached"). | Wait. Open the usage meter under the message box to see when your oldest answers stop counting. Granite costs the least per answer. |
-| "Today's free answer allowance is used up for everyone. Answers resume once it frees up, within 24 hours." | Cloudflare's free daily allocation for the whole account ran out (Cloudflare error 4006). Evaluation runs draw from it too. | Wait. Nothing on your side can fix it. |
-| "Cloudflare is busy right now. Try again shortly." | Workers AI returned 429 for another reason. | Ask again in a moment. |
-| An answer ends with "LocalCortex proxy unreachable" | The local API couldn't reach the Worker. | Check your internet connection and `CLOUDFLARE_PROXY_URL`. The Worker's `GET /health` should return `{"ok":true}`. |
-| "… returned HTTP 401 (sign in again)" | Your sign-in expired before the answer was sent. | Sign out and in again. |
-| "… returned HTTP 503" | The Worker couldn't check your usage, so it refused rather than answer unmetered. | Try again shortly. |
+| "Your 24-hour usage limit is used up. The usage meter under the message box shows when it frees up." | You've spent your 400 neurons for the last 24 hours. | Wait. Open the meter to see when your oldest answers stop counting. Granite costs the least per answer. |
+| "Today's free answer allowance is used up for everyone. Answers resume once it frees up, within 24 hours." | The free budget shared by all users ran out. | Wait. Nothing on your side can fix it. |
+| "Cloudflare is busy right now. Try again shortly." | Cloudflare is turning requests away for the moment. | Ask again shortly. |
+| "The answer service isn't responding. Try again in a minute." | The app couldn't reach the answer service, or the service had a problem. | Check your internet connection, then try again. |
+| "The answer took too long and was stopped. Try again." | The answer passed the time limit, 3 minutes by default. | Try again. |
+| "The connection dropped while answering. Try again." | The connection broke partway through the answer. | Check your internet connection, then try again. |
 
 The usage meter is described on [Accounts & usage](/accounts#the-usage-meter).
 
 ## Signing in
 
-| Symptom | Cause and fix |
+| What the app says | What to do |
 |---|---|
-| The app opens with no sign-in screen | Login is off: `FIREBASE_PROJECT_ID` isn't set. With login on, the API logs `(login on)` when it starts. |
-| The API won't start: "FIREBASE_PROJECT_ID is set but FIREBASE_API_KEY is not" | Set both. The web API key is public by design. |
+| "Your session expired. Sign in again." | Sign in again. Your chats and files are still there. |
+| "Your sign-in wasn't accepted. Sign out and sign in again." | Sign out from the avatar menu, then sign in again. |
 | "The browser blocked the sign-in window. Allow popups for this page and try again." | Google and GitHub sign-in open a popup. Allow popups for the app's address. |
-| "This sign-in method is turned off for this project" | Enable the provider in the Firebase console, under Authentication → Sign-in method. |
-| "That email already has an account with another sign-in method. Use that one." | One email can have one sign-in method. Sign in the way you first did. |
-| "This address isn't allowed to sign in" | Add the address under Authentication → Settings → Authorized domains. `localhost` is there by default. |
-| API calls return `401 {"error":"sign in required"}` | The request had no Firebase ID token. Send `Authorization: Bearer <token>`. |
-| API calls return `401 {"error":"session expired or invalid; sign in again"}` | The token expired or belongs to another project. Sign in again. |
+| "That email already has an account with another sign-in method. Use that one." | Sign in the way you first did, with Google or with GitHub. |
+| "Sign-in doesn't work on 127.0.0.1. Open http://localhost:8080 instead." | Use the `localhost` address. |
+| "Can't reach the login service. Check your internet connection." | Signing in needs the internet. Reconnect and try again. |
 
-## In the app
+## Files and answers
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Answers work, but the API logs `[rerank] local reranker unavailable, using search order: …` | The reranker model isn't where `RERANK_MODEL_DIR` points. The full message is "Local reranker model not found in &lt;dir&gt; (expected onnx/model_int8.onnx; set RERANK_MODEL_DIR)". | Point `RERANK_MODEL_DIR` at the bge-reranker-v2-m3 folder. Docker's `app` profile downloads it for you. Until then, answers use the search order. |
-| The app says it couldn't find the answer, but it's in your file | The question uses different words than the file, or the file is in another Space | Rephrase with the file's own words, and check you're in the right Space. |
-| The same file appears twice | It was uploaded twice (uploads add a new copy) | Delete one copy in the Files panel. |
-| The Files panel lists files the answers don't use, or misses some | `data/documents.json` no longer matches Qdrant | Run `npx tsx scripts/reconcile-documents.ts` to see the differences, then again with `--apply`. |
+| "No readable text found in this file. Scanned PDFs need text recognition (OCR) first." | The file is empty, or its pages are pictures of text. | Run the PDF through an OCR tool, then upload the result. |
+| "The PDF could not be read" or "The Word file could not be read" | The file is damaged or password-protected. | Check that it opens without a password, save a new copy, and upload that. |
+| The app says it couldn't find the answer, but it's in your file | The question uses different words than the file, or the file is in another Space. | Rephrase with the file's own words, and check you're in the right Space. |
+| The same file appears twice | It was uploaded twice. Each upload adds a new copy. | Delete one copy in the Files panel. |
 
-## Setup
+## Local services
+
+The search model, the file index and your chats run in Docker containers on your computer. Run `docker compose ps` to see which ones are up.
+
+| What you see | What to do |
+|---|---|
+| "Can't reach the local search model. Check that Ollama is running, then try again." | Run `docker compose up -d ollama`. If it is already running, the model may be missing: run `docker exec -it local-rag-ollama ollama pull nomic-embed-text`. |
+| "Can't search your files. Check that Qdrant is running, then try again." | Run `docker compose up -d qdrant`. |
+| "Can't reach the chat database. Check that Postgres is running, then try again." | Run `docker compose up -d postgres`. |
+| An upload fails with "Failed to reach Ollama embed endpoint" | Ollama isn't running or didn't answer in time. Run `docker compose up -d ollama`, then upload again. |
+| An upload fails with "Ollama /api/embed returned HTTP 404" | The search model isn't downloaded. Run `docker exec -it local-rag-ollama ollama pull nomic-embed-text`. |
+
+To check all three at once, open the health address. It shows `true` or `false` for `ollama`, `qdrant` and `postgres`:
+
+- Docker app: `http://localhost:8080/api/health`
+- Started with `pnpm dev`: `http://localhost:3000/health`
+
+If the address doesn't open, the app itself isn't running. Start it with `docker compose --profile app up -d`, or with `pnpm dev`.
+
+### Everything is gone after `docker compose down -v`
+
+`-v` deletes the Docker volumes, which hold your files' index, your chats and the downloaded models. They can't be recovered. The Docker app downloads the models again when it starts, and you'll need to upload your files again. To stop the app and keep your data, use `docker compose down` without `-v`.
+
+## Running from source
+
+These apply when you start the app with `pnpm dev`.
 
 | Symptom | Cause and fix |
 |---|---|
-| `curl localhost:3000/health` can't connect | The API isn't running. Start it with `pnpm dev` in a separate terminal, or `docker compose --profile app up -d`. |
-| `/health` shows `"ollama": false` | The Ollama container is down or still starting. Check with `docker compose ps`, start it with `docker compose up -d ollama`. |
-| `/health` shows `"qdrant": false` | The Qdrant container is down or still starting. Check with `docker compose ps`, start it with `docker compose up -d qdrant`. |
-| `/health` shows `"postgres": false`, or chats return `503` | The Postgres container is down. Start it with `docker compose up -d postgres`. |
-| Chats return `500 relation "…" does not exist` | The database tables haven't been created. Run `pnpm db:migrate`. |
-| Uploads fail with `Failed to reach Ollama embed endpoint` | The embedding model isn't downloaded. Run `docker exec -it local-rag-ollama ollama pull nomic-embed-text`. |
-| Answers fail with "answers need a Google or GitHub sign-in" | You signed in another way. Sign out and continue with Google or GitHub. |
-| Answers fail with "LocalCortex proxy returned HTTP …" | The hosted answer service couldn't be reached, or `CLOUDFLARE_PROXY_URL` points somewhere wrong. Unset it to use the hosted service. `/health` checks local services only. |
-| `Embedding dimension mismatch: expected 768, got N` | `OLLAMA_EMBED_MODEL` was changed without `OLLAMA_EMBED_DIM`. Set **both**, then re-upload your files. |
-| Models and files are gone after `docker compose down -v` | `-v` deletes the Docker volumes. Pull the models again and re-upload your files. Next time, use `docker compose down` without `-v`. |
+| Chats fail with `relation "…" does not exist` | The database tables haven't been created. Run `pnpm db:migrate`. |
+| The API logs "[rerank] local reranker unavailable, using search order" | The reranker model isn't where `RERANK_MODEL_DIR` points. Set it to the bge-reranker-v2-m3 folder. Answers still work meanwhile, in plain search order. |
+| The Files panel lists files the answers don't use, or misses some | `data/documents.json` no longer matches Qdrant. Run `npx tsx scripts/reconcile-documents.ts` to see the differences. To fix them, stop the API and run it again with `--apply`. |
+| "Embedding dimension mismatch … expected 768, got N" | `OLLAMA_EMBED_MODEL` was changed without `OLLAMA_EMBED_DIM`. Set both, set `QDRANT_COLLECTION` to a new name (the old collection keeps the old size), then upload your files again. |
+
+## Running your own answer service
+
+These apply only if you [deployed your own Worker](/reference/worker#deploying-your-own) and Firebase project, or call the API directly.
+
+| Symptom | Cause and fix |
+|---|---|
+| The API won't start: "FIREBASE_PROJECT_ID is set but FIREBASE_API_KEY is not" | Set both. The web API key is public by design. |
+| "This sign-in method is turned off. Try the other one." | Enable the provider in the Firebase console, under Authentication → Sign-in method. |
+| "Sign-in isn't set up for this address yet." | Add the address under Authentication → Settings → Authorized domains. If the API key has website restrictions, allow the address there too. |
+| "Sign-in isn't set up correctly on this server." | `FIREBASE_API_KEY` is wrong. |
+| "The answer service isn't responding" every time | Check `CLOUDFLARE_PROXY_URL`. The Worker's `GET /health` should return `{"ok":true}`. |
+| API calls return `401` with "sign in required" | The request had no Firebase ID token. Send `Authorization: Bearer <token>`. |
+| API calls return `401` with "session expired or invalid; sign in again" | The token expired or belongs to another project. Get a new one. |
 
 See the [HTTP API reference](/reference/api) and [Configuration](/reference/configuration) for the routes and variables mentioned here.

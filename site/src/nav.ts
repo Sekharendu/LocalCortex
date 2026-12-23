@@ -71,7 +71,6 @@ export const nav: NavGroup[] = [
     label: "Project",
     pages: [
       { path: "/project/roadmap", title: "Roadmap & contributing", description: "Open items, tests and CI, and the project's conventions." },
-      { path: "/project/changelog", title: "Changelog: V1 → V2", description: "What changed between the fully local first version and V2, by date." },
       { path: "/project/contact", title: "Contact", description: "Questions, feedback or ideas: get in touch." },
     ],
   },

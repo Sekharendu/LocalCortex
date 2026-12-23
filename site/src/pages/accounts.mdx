@@ -43,9 +43,9 @@ The meter refreshes when the app loads, after each answer, when you open it, and
 
 When your budget is used up, the Worker answers HTTP 429 with a `Retry-After` header, and the message box stops sending. The chat shows:
 
-> Your 24-hour usage limit is used up. Usage in the sidebar shows when it frees up.
+> Your 24-hour usage limit is used up. The usage meter under the message box shows when it frees up.
 
-(The meter itself is under the message box.) Your budget comes back piece by piece as each call turns 24 hours old; the meter says when.
+Your budget comes back piece by piece as each call turns 24 hours old; the meter says when.
 
 At the limit, the meter also offers **Notify me**. Clicking it tells the Worker you'd like more usage than the free budget. The Worker keeps your account ID and email for that one message, when a paid plan exists, and for nothing else. The Worker also counts, once per user and day, that you hit the limit, so it's possible to tell how many people need more.
 

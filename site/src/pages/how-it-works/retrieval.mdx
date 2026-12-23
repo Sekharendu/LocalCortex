@@ -1,112 +1,29 @@
 import { Callout } from "../../components/Callout";
-import { Measured } from "../../components/Measured";
 
-When you ask a question, LocalCortex looks for the passages ("chunks") of the chat's Space that best match it. It searches two ways at once and merges the results:
+When you ask a question, LocalCortex searches the files in that chat's [Space](/spaces) for the passages most likely to answer it. The search runs on your computer.
 
-- **Meaning (dense) search.** The question is turned into a vector the same way the documents were, and Qdrant finds the chunks whose vectors are closest. Each gets a score from 0 to 1: around 0.8 is a strong match, and under 0.6 usually means "not really about this".
-- **Keyword (sparse) search.** A BM25-style keyword match that rewards rare words the question shares with a chunk.
+## How the search works
 
-This page explains how that search works, and how LocalCortex decides that nothing in your documents answers a question. What happens next, the local reranker, is on [Reranking](/how-it-works/reranking).
+It searches in two ways at once and combines the results:
 
-## Hybrid search, the default
+- **By meaning.** It finds passages about the same thing, even when they use different words. "How much holiday do I get?" can find a section called "Paid leave".
+- **By keyword.** It finds passages that share words with your question. This helps with names, codes and exact terms.
 
-Since 2026-11-13 the default mode is hybrid (`RETRIEVE_MODE=hybrid`): Qdrant runs the dense and the sparse search in one call and merges them with Reciprocal Rank Fusion (RRF), with the dense ranking weighted 2:1 over the keyword ranking. With the reranker on, hybrid search returns the best 20 chunks for the reranker to reorder.
-
-<Measured
-  source="570 answerable QASPER dev questions, top 15, gate on"
-  stats={[
-    { label: "answer chunk in the model's context", before: "447 (dense)", value: "455 (hybrid)" },
-  ]}
->
-
-With the gate off, the answer chunk was in the top 5 for 357 questions with hybrid vs 340 with dense. On the earlier, smaller handbook tests hybrid did not beat dense; that story is in [What we tried](/evaluation/what-we-tried#hybrid-search-before-v2).
-
-</Measured>
-
-`RETRIEVE_MODE=dense` switches back to meaning search only.
+The best matches then go to [reranking](/how-it-works/reranking), which puts them in a better order.
 
 ## The relevance threshold: when to say "I don't know"
 
-This is the most important number in LocalCortex.
+If nothing in the Space is close enough to your question, LocalCortex tells you it couldn't find an answer. It doesn't fall back on the model's general knowledge.
 
-A question only gets passages from your documents if its best meaning-search match scores at least 0.63. If nothing reaches 0.63, the model gets no passages at all and says it couldn't find the answer. It doesn't get a chance to guess.
+Some questions sound like your files without being answered in them, such as asking about a policy your handbook never mentions. Those can get past the search. The answer model is told to say so when the passages don't contain the answer.
 
-Merged hybrid scores aren't on the same 0–1 scale, so in hybrid mode a quick dense-only check (the single best match) runs first; if it is under 0.63 the question gets no passages, and the hybrid search and the reranker never run. The threshold is unchanged since V1.
+## If it can't find something you know is there
 
-**0.63 was measured, not guessed.** Real questions about the test documents and general-knowledge questions ("What is the capital of France?") were run through the search, and their best scores were compared:
+- **Check the Space.** A chat only searches its own Space.
+- **Use the words your file uses.** Common abbreviations such as PTO and WFH are understood, but an internal code or project name has to match what's written in the file.
+- **Ask in the language of your files.** Questions in another language, or with many spelling mistakes, often find nothing.
+- **Be specific.** "What is the notice period for contractors?" works better than "What about notice?"
 
-- Questions the documents can answer: the lowest best score was 0.640.
-- General questions they can't answer: the highest best score was 0.567.
-
-0.63 sits in the gap between the two, so every real question gets through and every general question is stopped.
-
-**Why 0.63 and not 0.64?** 0.640 is only the lowest score among *our* test questions. A new question could score a little lower, so the line sits just below it to leave some room. It isn't set lower still, because every step down lets through more look-alike questions (see the table below: 39 at 0.59, 26 at 0.63).
-
-<Measured source="threshold calibration, 191 questions">
-
-| Threshold | Real refused (of 113) | Unrelated answered (of 20) | Look-alike answered (of 58) |
-|---|---|---|---|
-| 0.59 | 0 | 0 | 39 |
-| **0.63** (default) | **0** | **0** | 26 |
-| 0.70 | 9 | 0 | 6 |
-
-- **Real questions:** ones the documents answer.
-- **Unrelated questions:** general knowledge, like "What is the capital of France?".
-- **Look-alike questions:** sound like they belong in the documents but aren't answered there, like "What is the parking reimbursement?" asked of an HR handbook.
-
-</Measured>
-
-The hard case is the last column, the look-alike questions. Their scores overlap with real questions, so no threshold can stop them all without also blocking real ones. For those, a second safety net takes over: the model is told to answer only from the passages and to say so when they don't contain the answer.
-
-<Measured
-  source="production path, 29 look-alike questions (V1, local llama3)"
-  stats={[
-    { label: "got no passages at all (stopped by 0.63)", value: "14" },
-    { label: "got passages, and the model correctly said it didn't know", value: "15 / 15" },
-    { label: "made-up answers", value: "0" },
-  ]}
-/>
-
-For follow-up questions there is a second, lower floor of 0.57 (`RETRIEVE_FOLLOWUP_FLOOR`): the new question must score at least that on its own, so it can't borrow relevance from the question before it. See [Follow-up questions](/how-it-works/memory).
-
-You can change the threshold with `RETRIEVE_SCORE_THRESHOLD`, but re-run the calibration script if you change the embedding model or your documents are very different from the test set.
-
-## Task prefixes: the biggest single improvement
-
-The embedding model, `nomic-embed-text`, was trained to see a label in front of every text: `search_query: ` before a question and `search_document: ` before a passage. Leaving the labels out still works, but the model matches questions to passages noticeably better with them. LocalCortex adds them automatically.
-
-<Measured
-  source="4 documents, 55 questions"
-  stats={[
-    { label: "right passage ranked first", before: "47 / 55", value: "50 / 55" },
-    { label: "right passage anywhere in the top 5", before: "54 / 55", value: "55 / 55" },
-  ]}
->
-
-No other change tried on this project, hybrid search included, improved results this much. It also costs nothing at question time.
-
-</Measured>
-
-## Abbreviations
-
-People write "PTO" or "WFH", but a document often spells things out: "paid time off", "remote work".
-
-**Meaning search handles most of this on its own.** The embedding model learned common abbreviations (CEO, FAQ, PTO, ASAP…) from the text it was trained on, so "CEO" already finds a passage that says "chief executive officer". If your document uses the abbreviation itself, it matches directly.
-
-**Keyword search can't:** it only matches exact words. For it, LocalCortex adds the full meaning next to a few known abbreviations before searching. The original word stays in the question:
-
-| You type | What gets searched |
-|---|---|
-| How much PTO do I get? | How much PTO **paid vacation time off** do I get? |
-| Can I WFH on Fridays? | Can I WFH **remote work from home** on Fridays? |
-| Who runs the EAP? | Who runs the EAP **employee assistance program wellness**? |
-
-This list is small on purpose: PTO, WFH, HQ, intl, HSA and EAP, the ones that came up in the test handbook (`src/retrieval/acronyms.ts`). "HR" and "PM" were left out because they would also fire inside "24hr" and "3pm".
-
-**Not covered:** abbreviations the model never learned, such as internal team names or project codes, when your document only spells them out. If a question like that isn't answered, ask again using the words your document uses.
-
-## More passages from the best document
-
-The 0.63 threshold decides whether a question has an answer, and which document holds it. Once a document has a passage above 0.63, its other passages are allowed in too, even if each one scores lower on its own. Passages from *other* documents still need 0.63.
-
-Why: on a resume, "What are her projects?" matched the chunk that names the person with a score of 0.76. The chunks that actually list the projects don't mention her name, and scored only 0.50–0.53. Without this rule they never reached the model. What happens with the document after that (whole document or selected passages) is covered in [Answering](/how-it-works/answering#what-the-model-reads).
+<Callout>
+**For developers.** The cut-off is `RETRIEVE_SCORE_THRESHOLD`, listed with the other search settings in [Configuration](/reference/configuration). The tests behind the defaults are in [What we tried](/evaluation/what-we-tried).
+</Callout>

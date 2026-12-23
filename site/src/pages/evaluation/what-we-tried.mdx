@@ -13,6 +13,14 @@ On 570 answerable QASPER dev questions, hybrid search (meaning + keyword) put th
 
 Hybrid search finds 20 candidates, bge-reranker-v2-m3 scores them on your machine, and the two orders are blended 50/50. On QASPER dev questions not used to pick the weight, the answer reached the top 10 for 261 of 320 questions instead of 239. On held-out questions it helped too. See [V2 results](/evaluation/v2-results#the-reranker-on-held-out-questions) and [Reranking](/how-it-works/reranking).
 
+Each of the 20 candidates gets a score from its two ranks, and the 10 highest go on:
+
+```text
+score = 0.5 / (60 + reranker rank) + 0.5 / (60 + search rank)      ranks start at 1
+```
+
+The blend uses ranks, not the reranker's raw scores, so a reranker that is very sure and one that is barely sure count the same. The reranker alone was nearly as good at top 10, but less stable at top 5 on QASPER.
+
 ### Top 10 passages, not 15
 
 <Measured
@@ -110,11 +118,26 @@ The test sets used throughout (sizes and the test machine are in [What it was te
 
 The cut-off of 0.63 comes from running answerable and general-knowledge questions and placing it in the gap between their scores (0.640 vs 0.567). See [Finding the right passages](/how-it-works/retrieval#the-relevance-threshold-when-to-say-i-dont-know).
 
+<Measured source="threshold calibration, 191 questions">
+
+| Threshold | Real refused (of 113) | Unrelated answered (of 20) | Look-alike answered (of 58) |
+|---|---|---|---|
+| 0.59 | 0 | 0 | 39 |
+| **0.63** (default) | **0** | **0** | 26 |
+| 0.70 | 9 | 0 | 6 |
+
+"Answered" here means the question got passages from the search.
+
+</Measured>
+
+Look-alike questions sound like they belong in the documents but aren't answered there, like "What is the parking reimbursement?" asked of an HR handbook. Their scores overlap with real questions, so no threshold stops them all without also blocking real ones. For those, the model is told to say so when the passages don't contain the answer.
+
 <Measured
-  source="threshold calibration, 191 questions"
+  source="production path, 29 look-alike questions (V1, local llama3)"
   stats={[
-    { label: "real questions refused (of 113)", value: "0" },
-    { label: "unrelated questions answered (of 20)", value: "0" },
+    { label: "got no passages at all (stopped by 0.63)", value: "14" },
+    { label: "got passages, and the model correctly said it didn't know", value: "15 / 15" },
+    { label: "made-up answers", value: "0" },
   ]}
 />
 
@@ -175,6 +198,22 @@ Questions like "tell me more about her" are rewritten into standalone questions 
     { label: "off-topic follow-ups let through", value: "0 / 6" },
   ]}
 />
+
+These are V1 results with local llama3. In V2 the rewrite runs on Cloudflare with the same guard rails, and has not been re-measured.
+
+**When there is nothing to rewrite**, the previous question and the new one are searched together. The pair must reach the normal 0.63, and the new question must also reach 0.57 on its own (`RETRIEVE_FOLLOWUP_FLOOR`). Without that second check, an off-topic question borrows relevance from the one before it: "What is the capital of France?" scored 0.479 alone, but 0.682 combined with a real question about the documents.
+
+<Measured source="follow-up question set, without rewriting">
+
+| Search method | Right passage first (of 13) | Off-topic let through (of 6) |
+|---|---|---|
+| New question alone | 4 | 0 |
+| Combined, one check | 12 | **6** |
+| Combined, both checks (default) | 10 | **0** |
+
+</Measured>
+
+On the larger 4-document set, both checks together get 12 of 13 with no off-topic leaks.
 
 ### Built, measured, not the default (V1)
 
