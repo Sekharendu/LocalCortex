@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { MAX_QUESTION_CHARS } from "../requestChecks.js";
 
 interface McpOptions {
   apiUrl?: string;
@@ -10,7 +11,7 @@ interface McpOptions {
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const questionSchema = {
-  question: z.string().trim().min(1).describe("Question about the indexed documents"),
+  question: z.string().trim().min(1).max(MAX_QUESTION_CHARS).describe("Question about the indexed documents"),
   topK: z.number().int().min(1).max(20).optional(),
 };
 

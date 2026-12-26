@@ -50,6 +50,7 @@ import {
   listConversations,
   renameConversation,
 } from "./conversationStore.js";
+import { cutText, headerJson, questionProblem, searchOptionProblem } from "./requestChecks.js";
 import type { Citation } from "./types.js";
 import { searchRouter } from "./searchRouter.js";
 import type { streamedStatus } from "./rag.js";
@@ -206,7 +207,9 @@ async function ingestInto(spaceId: string, req: Request, res: Response): Promise
     const result = await ingestDocument(req.file.path, {
       strategy,
       // One spelling per name: macOS sends "é" as two characters, others as one.
-      originalName: req.file.originalname.normalize("NFC"),
+      // Control characters would break the citation header and the prompt.
+      // eslint-disable-next-line no-control-regex
+      originalName: req.file.originalname.replace(/[\x00-\x1f\x7f]/g, "").normalize("NFC"),
       spaceId,
     });
     if (!result.success && result.noText) {
@@ -248,8 +251,9 @@ interface QueryBody {
 app.post("/query", route(async (req: Request, res: Response) => {
   const body = req.body as QueryBody;
   const question = body.question;
-  if (typeof question !== "string" || question.trim().length === 0) {
-    res.status(400).json({ error: "question is required and must be a non-empty string" });
+  const problem = questionProblem(question, "question") ?? searchOptionProblem(body);
+  if (problem || typeof question !== "string") {
+    res.status(400).json({ error: problem });
     return;
   }
   if (body.model !== undefined && !isModelKey(body.model)) {
@@ -275,8 +279,8 @@ app.post("/query", route(async (req: Request, res: Response) => {
   res.once("close", () => { if (!res.writableEnded) controller.abort(); });
   const opts = {
     signal: controller.signal,
-    topK: typeof body.topK === "number" ? body.topK : undefined,
-    scoreThreshold: typeof body.scoreThreshold === "number" ? body.scoreThreshold : undefined,
+    topK: body.topK as number | undefined,
+    scoreThreshold: body.scoreThreshold as number | undefined,
     collection: typeof body.collection === "string" ? body.collection : undefined,
     // Without a spaceId the search covers every Space (evaluation scripts rely on this).
     spaceId: typeof body.spaceId === "string" ? body.spaceId : undefined,
@@ -324,8 +328,7 @@ app.post("/query", route(async (req: Request, res: Response) => {
   res.setHeader("Connection", "keep-alive");
   res.setHeader("X-Accel-Buffering", "no");
   // Citations in a metadata header -- zero body-format change for token-only clients.
-  // Header values can't contain raw newlines; JSON.stringify escapes them safely.
-  res.setHeader("X-Citations", JSON.stringify(citations));
+  res.setHeader("X-Citations", headerJson(citations));
   res.flushHeaders();
 
   let firstToken = true;
@@ -432,7 +435,7 @@ const TITLE_MAX_CHARS = 60;
 
 function titleFrom(text: string): string {
   const t = text.trim().replace(/\s+/g, " ");
-  return t.length > TITLE_MAX_CHARS ? `${t.slice(0, TITLE_MAX_CHARS - 1)}…` : t;
+  return t.length > TITLE_MAX_CHARS ? `${cutText(t, TITLE_MAX_CHARS - 1)}…` : t;
 }
 
 /** Resolves when the socket can take more data -- or when the client goes away, so a
@@ -524,8 +527,9 @@ app.post(
     const body = req.body as { content?: unknown; model?: unknown } | undefined;
     const content = body?.content;
     const wantsNdjson = req.headers?.accept?.includes("application/x-ndjson");
-    if (typeof content !== "string" || content.trim().length === 0) {
-      res.status(400).json({ error: "content is required and must be a non-empty string" });
+    const problem = questionProblem(content, "content");
+    if (problem || typeof content !== "string") {
+      res.status(400).json({ error: problem });
       return;
     }
     if (body?.model !== undefined && !isModelKey(body.model)) {
@@ -602,7 +606,7 @@ app.post(
       res.setHeader("Cache-Control", "no-cache");
       res.setHeader("Connection", "keep-alive");
       res.setHeader("X-Accel-Buffering", "no");
-      res.setHeader("X-Citations", JSON.stringify(citations));
+      res.setHeader("X-Citations", headerJson(citations));
       res.flushHeaders();
     }
 
@@ -699,7 +703,7 @@ const SPACE_NAME_MAX_CHARS = 80;
 function spaceNameFrom(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const name = raw.trim().replace(/\s+/g, " ");
-  return name ? name.slice(0, SPACE_NAME_MAX_CHARS) : null;
+  return name ? cutText(name, SPACE_NAME_MAX_CHARS) : null;
 }
 
 /** The Space's documents in the collection answers use, newest first. */

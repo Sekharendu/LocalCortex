@@ -1,9 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
+import { MAX_QUESTION_CHARS } from "./requestChecks.js";
 import { retrieve } from "./retrieval/retriever.js";
 
 const searchInput = z.object({
-  question: z.string().trim().min(1),
+  question: z.string().trim().min(1).max(MAX_QUESTION_CHARS),
   topK: z.number().int().min(1).max(20).optional(),
   scoreThreshold: z.number().min(0).max(1).optional(),
   mode: z.enum(["dense", "hybrid"]).optional(),
