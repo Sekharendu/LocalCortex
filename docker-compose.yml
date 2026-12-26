@@ -1,6 +1,7 @@
 services:
   qdrant:
-    image: qdrant/qdrant:latest
+    # Pinned to the version tested, so an update can't change the stored data's format unasked.
+    image: qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
     container_name: local-rag-qdrant
     ports:
       - "127.0.0.1:6333:6333"
@@ -132,6 +133,13 @@ services:
         condition: service_completed_successfully
       reranker-model:
         condition: service_completed_successfully
+    healthcheck:
+      # Checks that the API answers, not that every service behind it is up.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     restart: unless-stopped
 
   web:
@@ -141,7 +149,14 @@ services:
       # Localhost only, so the app isn't exposed to the network.
       - "127.0.0.1:8080:80"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: unless-stopped
 
 volumes:

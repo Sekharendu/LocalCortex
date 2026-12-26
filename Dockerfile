@@ -4,11 +4,12 @@
 FROM node:26-slim AS build
 WORKDIR /app
 # Node 25+ no longer ships corepack, so pnpm is installed at the version package.json pins.
-RUN npm install -g pnpm@11.17.0
+# The long timeouts and extra retries are for slow connections, which failed at the defaults.
+RUN npm install -g pnpm@11.17.0 --fetch-timeout=300000 --fetch-retries=5
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY web/package.json web/
 COPY site/package.json site/
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --fetch-timeout=300000 --fetch-retries=5
 COPY . .
 RUN pnpm build && pnpm build:web
 
