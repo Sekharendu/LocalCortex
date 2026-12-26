@@ -372,6 +372,9 @@ export type SummaryPlan =
   | { kind: "message"; text: string }
   | { kind: "summary"; doc: AvailableDocument };
 
+/** "give me a recap of HOW MANY vacation days I get": a question, not a document. */
+const EMBEDDED_QUESTION = /\b(?:how|when|whether|who|where|why|which|what)\b/i;
+
 /** Pure decision given the documents; planSummary adds the lookups. */
 export function decideSummary(
   question: string,
@@ -386,7 +389,8 @@ export function decideSummary(
     if (r.status === "ambiguous") return { kind: "message", text: clarificationMessage(r.candidates) };
   }
   if (!intent) return null;
-  if (docs.length === 0) return intent === "strong" ? { kind: "message", text: NO_DOCUMENTS_MESSAGE } : null;
+  const asksSomething = EMBEDDED_QUESTION.test(question);
+  if (docs.length === 0) return intent === "strong" && !asksSomething ? { kind: "message", text: NO_DOCUMENTS_MESSAGE } : null;
   const m = matchDocuments(question, docs);
   if (m.status === "resolved") return { kind: "summary", doc: m.doc };
   if (m.status === "ambiguous") return { kind: "message", text: clarificationMessage(m.candidates) };
@@ -397,6 +401,7 @@ export function decideSummary(
     if (docs.length === 1) return { kind: "summary", doc: docs[0]! };
     return { kind: "message", text: clarificationMessage(docs) };
   }
+  if (asksSomething) return null;
   const wanted = [...m.terms.specific, ...m.terms.generic].join(" ");
   const lead = `I couldn't find a document called "${wanted}".`;
   const ordered = m.status === "partial" ? [...m.candidates, ...docs.filter((d) => !m.candidates.includes(d))] : docs;

@@ -152,6 +152,11 @@ describe("clarification reply", () => {
 });
 
 describe("decideSummary", () => {
+  test.each(["Give me a recap of how many vacation days I get", "Summarise when the office is closed", "Give me a summary of whether parking is paid"])(
+    "a question inside a summary request is answered, not matched to a file: %s", (q) => {
+      expect(decideSummary(q, [], docs)).toBeNull();
+      expect(decideSummary(q, [], [])).toBeNull();
+    });
   test("clear match, ambiguous, no match, no documents", () => {
     expect(decideSummary("summarise the Pfizer report", [], docs)).toEqual({ kind: "summary", doc: byId("p") });
     const amb = decideSummary("summarise the handbook", [], docs);
