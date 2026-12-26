@@ -519,3 +519,12 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 
 **Alternatives:**
 - **Only limit the unpacked size.** Rejected: a limit low enough to be safe would refuse normal long documents.
+
+## 2026-12-26 — One answer at a time per chat
+
+**Decision:** A second message sent while a chat is still answering gets a 409. The lock is held in the API process.
+
+**Why:** Two answers at once could save in the wrong order and mix up the history.
+
+**Alternatives:**
+- **A lock in Postgres.** Not needed while the app runs one API process. It would be needed before running several.

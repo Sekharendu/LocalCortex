@@ -43,6 +43,7 @@ import {
 } from "./spaceStore.js";
 import { retrievalConfig } from "./config.js";
 import { postgresReachable } from "./db.js";
+import { lockChat } from "./chatLock.js";
 import { badUpload, errorResponse, errorText } from "./httpErrors.js";
 import {
   appendMessage,
@@ -541,113 +542,144 @@ app.post(
     const model: ModelKey = body?.model ?? DEFAULT_MODEL;
     const controller = new AbortController();
     res.once("close", () => { if (!res.writableEnded) controller.abort(); });
-    const conversation = await ownedConversation(res, req.params.id);
-    if (!conversation) {
+    const chat = await ownedConversation(res, req.params.id);
+    if (!chat) {
       res.status(404).json({ error: `conversation not found: ${req.params.id}` });
       return;
     }
-
-    // Only completed turns go into memory; a half-written or failed answer would mislead.
-    const history = conversation.messages
-      .filter((m) => m.status === null)
-      .map((m) => ({ role: m.role, content: m.content }));
-
-    await appendMessage(conversation.id, { role: "user", content });
-    if (conversation.messages.length === 0 && conversation.title === DEFAULT_TITLE) {
-      await renameConversation(conversation.id, titleFrom(content));
-    }
-
-    // NDJSON mode: one JSON event per line. Headers go out now, before retrieval, so
-    // the steps stream live; from here on failures are "error" lines, not a 503.
-    const send = async (event: backendStatus) => {
-      if (!res.write(JSON.stringify(event) + "\n")) await drainOrClose(res);
-    };
-    const onStep = wantsNdjson ? (event: streamedStatus) => { void send(event); } : undefined;
-    if (wantsNdjson) {
-      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Connection", "keep-alive");
-      res.setHeader("X-Accel-Buffering", "no");
-      res.flushHeaders();
-    }
-
-    // Disconnect cancellation is registered before loading/saving the conversation.
-
-    let tokens: AsyncGenerator<string>;
-    let citations: Citation[];
-    try {
-      ({ tokens, citations } = await answerQuestionStream(content, {
-        history,
-        signal: controller.signal,
-        spaceId: conversation.spaceId,
-        model,
-        onStep
-      }));
-    } catch (e) {
-      if (controller.signal.aborted) {
-        await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model });
-        if (wantsNdjson && !res.writableEnded) res.end();
-        return;
-      }
-      const msg = e instanceof Error ? e.message : String(e);
-      await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg });
-      console.error(`[answer] conversation ${conversation.id}: ${msg}`);
-      if (wantsNdjson) {
-        await send({ type: "error", message: `Failed to answer question: ${msg}` });
-        res.end();
-      } else {
-        res.status(503).json({ error: `Failed to answer question: ${msg}` });
-      }
+    const release = await lockChat(chat.id, controller.signal);
+    if (!release) {
+      res.status(409).json({ error: "This chat is still answering the previous question. Wait for it to finish, or stop it." });
       return;
     }
-
-    if (wantsNdjson) {
-      await send({ type: "sources", sources: citations });
-    } else {
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Connection", "keep-alive");
-      res.setHeader("X-Accel-Buffering", "no");
-      res.setHeader("X-Citations", headerJson(citations));
-      res.flushHeaders();
-    }
-
-    let answer = "";
-    let status: "interrupted" | "error" | null = null;
-    let msg = "";
     try {
-      for await (const token of tokens) {
-        if (controller.signal.aborted) break;
-        answer += token;
-        if (wantsNdjson) await send({ type: "token", text: token });
-        else if (!res.write(token)) await drainOrClose(res);
-        if (controller.signal.aborted) break;
+      // Read again: the previous answer may have been saved while we waited.
+      const conversation = await getConversation(chat.id);
+      if (!conversation) {
+        res.status(404).json({ error: `conversation not found: ${chat.id}` });
+        return;
       }
-      if (controller.signal.aborted) status = "interrupted";
-      else if (wantsNdjson) await send({ type: "done" });
-    } catch (e) {
-      if (controller.signal.aborted) {
-        status = "interrupted";
-      } else {
-        status = "error";
-        msg = e instanceof Error ? e.message : String(e);
-        console.error(`[answer] conversation ${conversation.id}: ${msg}`);
-        if (wantsNdjson) await send({ type: "error", message: `Generation failed: ${msg}` });
-        else res.write(`\n\n[generation error: ${msg}]`);
-      }
+      await answerInChat({
+        res, conversation, content, model, controller,
+        wantsNdjson: Boolean(wantsNdjson),
+      });
     } finally {
-      try {
-        await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model, failedReason: msg || null });
-      } catch (e) {
-        // e.g. the chat was deleted while answering. The response is already under way,
-        // so there's no status left to report this with.
-        // eslint-disable-next-line no-console
-        console.error(`[messages] could not save the answer for ${conversation.id}:`, e);
-      }
-      if (!res.writableEnded) res.end();
+      release();
     }
   }),
 );
+
+/**
+ * Saves the question, streams the answer and saves it. The caller holds the chat's lock.
+ */
+async function answerInChat({ res, conversation, content, model, controller, wantsNdjson }: {
+  res: Response;
+  conversation: NonNullable<Awaited<ReturnType<typeof getConversation>>>;
+  content: string;
+  model: ModelKey;
+  controller: AbortController;
+  wantsNdjson: boolean;
+}): Promise<void> {
+  // Only completed turns go into memory; a half-written or failed answer would mislead.
+  const history = conversation.messages
+    .filter((m) => m.status === null)
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  await appendMessage(conversation.id, { role: "user", content });
+  if (conversation.messages.length === 0 && conversation.title === DEFAULT_TITLE) {
+    await renameConversation(conversation.id, titleFrom(content));
+  }
+
+  // NDJSON mode: one JSON event per line. Headers go out now, before retrieval, so
+  // the steps stream live; from here on failures are "error" lines, not a 503.
+  const send = async (event: backendStatus) => {
+    if (!res.write(JSON.stringify(event) + "\n")) await drainOrClose(res);
+  };
+  const onStep = wantsNdjson ? (event: streamedStatus) => { void send(event); } : undefined;
+  if (wantsNdjson) {
+    res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.flushHeaders();
+  }
+
+  // Disconnect cancellation is registered before loading/saving the conversation.
+
+  let tokens: AsyncGenerator<string>;
+  let citations: Citation[];
+  try {
+    ({ tokens, citations } = await answerQuestionStream(content, {
+      history,
+      signal: controller.signal,
+      spaceId: conversation.spaceId,
+      model,
+      onStep
+    }));
+  } catch (e) {
+    if (controller.signal.aborted) {
+      await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model });
+      if (wantsNdjson && !res.writableEnded) res.end();
+      return;
+    }
+    const msg = e instanceof Error ? e.message : String(e);
+    await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg });
+    console.error(`[answer] conversation ${conversation.id}: ${msg}`);
+    if (wantsNdjson) {
+      await send({ type: "error", message: `Failed to answer question: ${msg}` });
+      res.end();
+    } else {
+      res.status(503).json({ error: `Failed to answer question: ${msg}` });
+    }
+    return;
+  }
+
+  if (wantsNdjson) {
+    await send({ type: "sources", sources: citations });
+  } else {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no");
+    res.setHeader("X-Citations", headerJson(citations));
+    res.flushHeaders();
+  }
+
+  let answer = "";
+  let status: "interrupted" | "error" | null = null;
+  let msg = "";
+  try {
+    for await (const token of tokens) {
+      if (controller.signal.aborted) break;
+      answer += token;
+      if (wantsNdjson) await send({ type: "token", text: token });
+      else if (!res.write(token)) await drainOrClose(res);
+      if (controller.signal.aborted) break;
+    }
+    if (controller.signal.aborted) status = "interrupted";
+    else if (wantsNdjson) await send({ type: "done" });
+  } catch (e) {
+    if (controller.signal.aborted) {
+      status = "interrupted";
+    } else {
+      status = "error";
+      msg = e instanceof Error ? e.message : String(e);
+      console.error(`[answer] conversation ${conversation.id}: ${msg}`);
+      if (wantsNdjson) await send({ type: "error", message: `Generation failed: ${msg}` });
+      else res.write(`\n\n[generation error: ${msg}]`);
+    }
+  } finally {
+    try {
+      await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model, failedReason: msg || null });
+    } catch (e) {
+      // e.g. the chat was deleted while answering. The response is already under way,
+      // so there's no status left to report this with.
+      // eslint-disable-next-line no-console
+      console.error(`[messages] could not save the answer for ${conversation.id}: ${errorText(e)}`);
+    }
+    if (!res.writableEnded) res.end();
+  }
+}
 
 // ----- models --------------------------------------------------------------------
 app.get("/models", (_req, res) => {
