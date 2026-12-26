@@ -15,6 +15,7 @@
 import { chunksByDocumentId, documentHeaders } from "./retrieval/vectorStore.js";
 import { mergeChunkTexts } from "./retrieval/context.js";
 import { generate, generateStream } from "./generation/llm.js";
+import { listDocuments } from "./documentStore.js";
 import { DocumentCatalogTooLargeError } from "./errors.js";
 import type { ModelKey } from "./generation/models.js";
 import { countTokens } from "./generation/tokens.js";
@@ -34,6 +35,8 @@ export interface AvailableDocument {
   name: string;
   /** First heading / first line of chunk #0, or "" when there is none. */
   title: string;
+  /** When it was added, if the document store knows. Picks the newest of several copies. */
+  ingestedAt?: string;
 }
 
 /** Options for listAvailableDocuments. */
@@ -52,7 +55,13 @@ export interface DocumentListOptions {
  */
 export async function listAvailableDocuments({ collection, spaceId }: DocumentListOptions): Promise<AvailableDocument[]> {
   const headers = await documentHeaders(collection, spaceId);
-  return toAvailableDocuments(headers);
+  // Only a tie-break between copies: an unreadable store must not stop a summary.
+  const records = await listDocuments().catch(() => []);
+  const added = new Map(records.map((r) => [r.id, r.ingestedAt]));
+  return toAvailableDocuments(headers).map((d) => {
+    const ingestedAt = added.get(d.documentId);
+    return ingestedAt ? { ...d, ingestedAt } : d;
+  });
 }
 
 /** Pure part of listAvailableDocuments: names, titles, de-duplication, sort order. */
@@ -215,11 +224,11 @@ export function matchDocuments(question: string, docs: AvailableDocument[]): Mat
   // An exact file name in the request ("what is resume.pdf about?") is the strongest signal.
   const lower = question.toLowerCase();
   const exact = docs.filter((d) => {
-    const base = d.name.replace(/\s*\(copy \d+\)$/, "").toLowerCase();
+    const base = originalName(d).toLowerCase();
     return /\.(pdf|docx|md|txt)$/.test(base) && new RegExp(String.raw`(^|[^\p{L}\p{N}])${escapeRegExp(base)}($|[^\p{L}\p{N}])`, "u").test(lower);
   });
   if (exact.length === 1) return { status: "resolved", doc: exact[0]! };
-  if (exact.length > 1) return { status: "ambiguous", candidates: exact };
+  if (exact.length > 1) return newestCopy(exact) ?? { status: "ambiguous", candidates: exact };
 
   const terms = requestTerms(question);
   if (terms.specific.length === 0) return { status: "none", terms };
@@ -253,11 +262,23 @@ export function matchDocuments(question: string, docs: AvailableDocument[]): Mat
     const top = full.filter((s) => s.score === best);
     // Ties on everything but the extension ("eval-corpus docx" vs .txt): the generic word decides.
     if (top.length === 1 && terms.generic.length > 0) return { status: "resolved", doc: top[0]!.doc };
-    return { status: "ambiguous", candidates: full.sort((a, b) => b.score - a.score).map((s) => s.doc) };
+    return newestCopy(full.map((s) => s.doc)) ?? { status: "ambiguous", candidates: full.sort((a, b) => b.score - a.score).map((s) => s.doc) };
   }
   const partial = scored.filter((s) => s.covered > 0).sort((a, b) => b.covered - a.covered || b.score - a.score);
   if (partial.length > 0) return { status: "partial", candidates: partial.map((s) => s.doc), terms };
   return { status: "none", terms };
+}
+
+/** The file name without the "(copy 2)" toAvailableDocuments adds. */
+function originalName(doc: AvailableDocument): string {
+  return doc.name.replace(/\s*\(copy \d+\)$/, "");
+}
+
+/** Uploads of one file: asking which copy helps nobody, so take the latest. */
+function newestCopy(candidates: AvailableDocument[]): { status: "resolved"; doc: AvailableDocument } | null {
+  if (new Set(candidates.map((d) => originalName(d).toLowerCase())).size !== 1) return null;
+  const doc = candidates.reduce((a, b) => ((b.ingestedAt ?? "") > (a.ingestedAt ?? "") ? b : a));
+  return { status: "resolved", doc: { ...doc, name: originalName(doc) } };
 }
 
 function escapeRegExp(s: string): string {

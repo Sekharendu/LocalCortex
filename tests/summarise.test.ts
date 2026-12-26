@@ -157,6 +157,14 @@ describe("decideSummary", () => {
       expect(decideSummary(q, [], docs)).toBeNull();
       expect(decideSummary(q, [], [])).toBeNull();
     });
+  test("the same file uploaded twice: the newest copy, without asking", () => {
+    const copies = toAvailableDocuments([
+      { documentId: "old", source: "eval-corpus.docx", text: "Employee Handbook" },
+      { documentId: "new", source: "eval-corpus.docx", text: "Employee Handbook" },
+    ]).map((d) => ({ ...d, ingestedAt: d.documentId === "new" ? "2026-12-02T00:00:00Z" : "2026-12-01T00:00:00Z" }));
+    expect(decideSummary("Summarise eval-corpus.docx", [], copies)).toMatchObject({ kind: "summary", doc: { documentId: "new", name: "eval-corpus.docx" } });
+    expect(decideSummary("Summarise the employee handbook", [], copies)).toMatchObject({ kind: "summary", doc: { documentId: "new" } });
+  });
   test("clear match, ambiguous, no match, no documents", () => {
     expect(decideSummary("summarise the Pfizer report", [], docs)).toEqual({ kind: "summary", doc: byId("p") });
     const amb = decideSummary("summarise the handbook", [], docs);
