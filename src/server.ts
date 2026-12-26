@@ -10,6 +10,7 @@ import { MAX_INGEST_BYTES, removeOldUploads, UPLOAD_DIR } from "./uploads.js";
 import { isSupportedFile, SUPPORTED_EXTENSIONS } from "./ingest/loader.js";
 import { UnsupportedFileTypeError } from "./errors.js";
 import {
+  ensureDocumentBackup,
   listDocuments,
   deleteDocument,
   getDocument,
@@ -898,6 +899,7 @@ async function assignPreSpaceData(): Promise<void> {
 async function startupChecks(): Promise<void> {
   const failed = (what: string) => (e: unknown) => console.error(`[startup] ${what} failed:`, errorText(e));
   await removeOldUploads().catch(failed("removing old uploads"));
+  await ensureDocumentBackup().catch(failed("backing up the document list"));
 }
 
 app.listen(PORT, () => {

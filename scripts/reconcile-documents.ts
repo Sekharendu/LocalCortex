@@ -5,18 +5,24 @@
 // checkout sharing the collection) get a record rebuilt from their chunk #0, so the
 // Files panel lists them. It never deletes points.
 //
-// Dry run by default. --apply backs up the file to documents.json.bak and writes.
+// --rebuild is for a damaged documents.json with no usable backup: it starts from an empty
+// list, so every record is rebuilt from the chunks (upload dates are lost). The damaged file
+// is kept next to it. With a readable documents.json it changes nothing.
+//
+// Dry run by default. --apply copies the file to documents.json.before-reconcile and writes.
 // Don't ingest or delete documents while applying.
 //
-// Usage: npx tsx scripts/reconcile-documents.ts [--apply]
+// Usage: npx tsx scripts/reconcile-documents.ts [--rebuild] [--apply]
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { addDocument, deleteDocument, listDocuments, type DocumentRecord } from "../src/documentStore.js";
+import { addDocument, deleteDocument, listDocuments, startEmptyStore, type DocumentRecord } from "../src/documentStore.js";
 import { countByDocumentId, documentHeaders, documentIdCounts, listCollections } from "../src/retrieval/vectorStore.js";
+import { DocumentStoreDamagedError } from "../src/errors.js";
 import { retrievalConfig } from "../src/config.js";
 
 const DOC_STORE_PATH = process.env.DOC_STORE_PATH ?? "./data/documents.json";
 const apply = process.argv.includes("--apply");
+const rebuild = process.argv.includes("--rebuild");
 
 type Verdict =
   | { action: "keep"; record: DocumentRecord; collection: string; points: number; changed: boolean }
@@ -35,7 +41,13 @@ async function locate(record: DocumentRecord, collections: string[]): Promise<{ 
 
 async function main(): Promise<void> {
   const collections = await listCollections();
-  const records = await listDocuments();
+  let damaged = false;
+  const records = await listDocuments().catch((e: unknown) => {
+    if (!(e instanceof DocumentStoreDamagedError) || !rebuild) throw e;
+    damaged = true;
+    console.log(`${e.message}. Rebuilding it from the chunks.`);
+    return [];
+  });
   console.log(`${records.length} records in ${DOC_STORE_PATH}; collections: ${collections.join(", ")}\n`);
 
   const verdicts: Verdict[] = [];
@@ -95,11 +107,14 @@ async function main(): Promise<void> {
     console.log("Dry run -- nothing written. Re-run with --apply to write.");
     return;
   }
-  if (existsSync(DOC_STORE_PATH)) await fs.copyFile(DOC_STORE_PATH, `${DOC_STORE_PATH}.bak`);
+  // Not documents.json.bak: the document store keeps its own backup there.
+  const before = `${DOC_STORE_PATH}.before-reconcile`;
+  if (damaged) await startEmptyStore();
+  else if (existsSync(DOC_STORE_PATH)) await fs.copyFile(DOC_STORE_PATH, before);
   for (const v of removals) await deleteDocument(v.record.id);
   for (const v of updates) await addDocument({ ...v.record, collection: v.collection });
   for (const record of adopted) await addDocument(record);
-  console.log(`Applied. Backup: ${DOC_STORE_PATH}.bak`);
+  console.log(damaged ? "Applied. The damaged file was kept next to it (.damaged-…)." : `Applied. Backup: ${before}`);
 }
 
 main().catch((e) => {

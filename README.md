@@ -348,7 +348,7 @@ Why things are built this way, and what was dropped, is in [`docs/decisions.md`]
 | Adding a file fails at stage `'embed'` | The embedding model is missing | `docker exec -it local-rag-ollama ollama pull nomic-embed-text` |
 | `Embedding dimension mismatch` | Model changed without its dimension | Set both `OLLAMA_EMBED_MODEL` and `OLLAMA_EMBED_DIM` |
 | Log says `[rerank] … using search order` | The reranker model is missing or failed | Answers still work. Check `RERANK_MODEL_DIR` |
-| In development, the file list doesn't match the answers | `data/documents.json` drifted from Qdrant | Stop the API, run `npx tsx scripts/reconcile-documents.ts`, then again with `--apply` |
+| In development, the file list doesn't match the answers | `data/documents.json` drifted from Qdrant | Stop the API, run `npx tsx scripts/reconcile-documents.ts`, then again with `--apply`. If the app says the list is damaged, add `--rebuild` |
 
 More in the [troubleshooting guide](https://localcortex.space/docs/reference/troubleshooting).
 

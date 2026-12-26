@@ -1,7 +1,7 @@
 import { MulterError } from "multer";
 import { SignInUnavailableError } from "./auth.js";
 import { isDatabaseUnavailable } from "./db.js";
-import { UnsupportedFileTypeError } from "./errors.js";
+import { DocumentStoreDamagedError, UnsupportedFileTypeError } from "./errors.js";
 import { MAX_INGEST_BYTES } from "./uploads.js";
 
 /** An upload form that could not be read (cut off, or not a valid form). */
@@ -24,6 +24,15 @@ export function errorResponse(err: unknown): { status: number; error: string } |
   }
   if (err instanceof SignInUnavailableError) {
     return { status: 503, error: "sign-in can't be checked right now (Google's keys are unreachable); try again shortly" };
+  }
+  if (err instanceof DocumentStoreDamagedError) {
+    return {
+      status: 503,
+      error:
+        "the document list is damaged and has no usable backup. Stop the API and rebuild the list from the indexed files: " +
+        "npx tsx scripts/reconcile-documents.ts --rebuild --apply (in Docker: docker compose --profile app run --rm api " +
+        "npx tsx scripts/reconcile-documents.ts --rebuild --apply)",
+    };
   }
   return badRequest(err);
 }

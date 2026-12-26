@@ -488,3 +488,13 @@ Readability pass (2026-12-20): the docs copy agentskills.io's type exactly, meas
 **Alternatives:**
 - **Stay on the official image.** Rejected: 3.5 GB of the download is for hardware support this setup doesn't turn on.
 - **Publish our own slim image.** Possible later if the community one stops being maintained.
+
+## 2026-12-26 — A damaged document list is recovered, never treated as empty
+
+**Decision:** Only a missing `documents.json` means "no documents yet". Every write also saves a `.bak` copy. If the list is empty or unreadable, the app restores the copy and keeps the damaged file next to it. If both are damaged, it returns a 503 that names the repair command, `scripts/reconcile-documents.ts --rebuild`, which rebuilds the list from Qdrant.
+
+**Why:** A damaged list looked like an empty library, and the next upload would have saved over it.
+
+**Alternatives:**
+- **Move the list into Postgres.** Not done now: it is a larger change that needs a data migration.
+- **Rebuild from Qdrant automatically.** Rejected: another checkout can share the collection, so a person should start it.

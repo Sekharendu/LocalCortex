@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
 import path from "node:path";
+import { DocumentStoreDamagedError } from "./errors.js";
 
 const DOC_STORE_PATH = process.env.DOC_STORE_PATH ?? "./data/documents.json";
 
@@ -36,27 +36,102 @@ let writeChain: Promise<unknown> = Promise.resolve();
 type StoreShape = Record<string, DocumentRecord>;
 
 //if path exists then reads the file and returns the data, if not then reutrns an {}
-async function readStore(): Promise<StoreShape> {
-  if (!existsSync(DOC_STORE_PATH)) return {};
+const BACKUP_PATH = `${DOC_STORE_PATH}.bak`;
+
+type Loaded = { state: "ok"; store: StoreShape } | { state: "missing" } | { state: "damaged" };
+
+/** Reads a store file. Only a file that isn't there counts as missing; I/O errors are thrown as they are. */
+async function load(file: string): Promise<Loaded> {
+  let raw: string;
   try {
-    const raw = await fs.readFile(DOC_STORE_PATH, "utf8");
-    if (raw.trim().length === 0) return {};
-    const parsed = JSON.parse(raw) as StoreShape;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return parsed;
+    raw = await fs.readFile(file, "utf8");
   } catch (e) {
-    throw new Error(`DocumentStore: failed to read ${DOC_STORE_PATH}: ${e instanceof Error ? e.message : String(e)}`);
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "missing" };
+    throw e;
   }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const isStore =
+      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) &&
+      Object.values(parsed).every((r) => typeof (r as DocumentRecord | null)?.id === "string");
+    return isStore ? { state: "ok", store: parsed as StoreShape } : { state: "damaged" };
+  } catch {
+    return { state: "damaged" };
+  }
+}
+
+/** The store, recovered from the backup if the file is damaged. Call only inside `serialize`. */
+async function readStore(): Promise<StoreShape> {
+  const main = await load(DOC_STORE_PATH);
+  if (main.state === "ok") return main.store;
+  if (main.state === "missing") return {};
+  const backup = await load(BACKUP_PATH);
+  if (backup.state !== "ok") throw new DocumentStoreDamagedError(DOC_STORE_PATH);
+  const aside = await setAside(DOC_STORE_PATH);
+  await writeAtomic(DOC_STORE_PATH, JSON.stringify(backup.store, null, 2));
+  console.warn(`[documents] ${DOC_STORE_PATH} was damaged; recovered ${Object.keys(backup.store).length} record(s) from the backup. The damaged file is ${aside}`);
+  return backup.store;
+}
+
+/** The store for a read, which waits for writes only when the file has to be recovered. */
+async function readOnly(): Promise<StoreShape> {
+  const main = await load(DOC_STORE_PATH);
+  if (main.state === "ok") return main.store;
+  return main.state === "missing" ? {} : serialize(readStore);
+}
+
+/** Copies a damaged file next to itself, so it can still be looked at. Returns the copy's path. */
+async function setAside(file: string): Promise<string> {
+  const aside = `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+  await fs.copyFile(file, aside);
+  return aside;
+}
+
+/** Replaces a file in one step, flushed to disk first: a power cut leaves the old or the new content. */
+async function writeAtomic(file: string, content: string): Promise<void> {
+  const tmp = `${file}.${process.pid}.tmp`;
+  const handle = await fs.open(tmp, "w");
+  try {
+    await handle.writeFile(content, "utf8");
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await fs.rename(tmp, file);
 }
 
 async function writeStoreAtomic(data: StoreShape): Promise<void> {
   await fs.mkdir(path.dirname(DOC_STORE_PATH), { recursive: true });
-  const tmp = `${DOC_STORE_PATH}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(data, null, 2), "utf8");//creates a temp file, with all the old+newly attached data
-  // rename over the target -- atomic on POSIX; on Windows it's near-atomic and
-  // good enough for a single-process local pipeline.
-  await fs.rename(tmp, DOC_STORE_PATH);// renames the temp file to documents.json, replacing the old file with the new one with old+new record.
-  //doing this cuz if writing on original file there is a crash we might loose data, so for safety i used this
+  const content = JSON.stringify(data, null, 2);
+  await writeAtomic(DOC_STORE_PATH, content);
+  await writeBackup(content);
+}
+
+/** The records are already saved when this runs, so a failed backup is only logged. */
+async function writeBackup(content: string): Promise<void> {
+  try {
+    await writeAtomic(BACKUP_PATH, content);
+  } catch (e) {
+    console.warn(`[documents] could not write ${BACKUP_PATH}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Makes the first backup of a store written before backups existed. Run at startup. */
+export async function ensureDocumentBackup(): Promise<void> {
+  return serialize(async () => {
+    const main = await load(DOC_STORE_PATH);
+    if (main.state !== "ok" || (await load(BACKUP_PATH)).state !== "missing") return;
+    await writeBackup(JSON.stringify(main.store, null, 2));
+  });
+}
+
+/** Starts an empty store in place of a damaged one, which is kept aside (reconcile-documents.ts --rebuild). */
+export async function startEmptyStore(): Promise<void> {
+  return serialize(async () => {
+    if ((await load(DOC_STORE_PATH)).state === "damaged") await setAside(DOC_STORE_PATH);
+    if ((await load(BACKUP_PATH)).state === "damaged") await setAside(BACKUP_PATH);
+    await writeStoreAtomic({});
+  });
 }
 
 function serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -80,12 +155,12 @@ export async function addDocument(record: DocumentRecord): Promise<void> {
 export async function getDocument(id: string): Promise<DocumentRecord | null> {
   // Read is not serialized -- concurrent reads are safe; we only need serialization
   // around read-modify-write cycles (the writes).
-  const store = await readStore();
+  const store = await readOnly();
   return store[id] ?? null;
 }
 
 export async function listDocuments(): Promise<DocumentRecord[]> {
-  const store = await readStore();
+  const store = await readOnly();
   return Object.values(store);
 }
 
