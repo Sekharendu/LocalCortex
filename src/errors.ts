@@ -35,6 +35,14 @@ export class CollectionError extends Error {
   }
 }
 
+/** The Space holds more documents than the name lookup will read (vectorStore.ts). */
+export class DocumentCatalogTooLargeError extends CollectionError {
+  constructor(readonly limit: number) {
+    super(`Document catalog holds more than ${limit} documents`);
+    this.name = "DocumentCatalogTooLargeError";
+  }
+}
+
 /** documents.json can't be read as a document list, and neither can its backup (documentStore.ts). */
 export class DocumentStoreDamagedError extends Error {
   constructor(file: string) {

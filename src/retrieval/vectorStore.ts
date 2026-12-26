@@ -1,5 +1,5 @@
 import { QdrantClient } from "@qdrant/js-client-rest";
-import { CollectionError } from "../errors.js";
+import { CollectionError, DocumentCatalogTooLargeError } from "../errors.js";
 import { embedConfig } from "../config.js";
 import type { ChunkPayload } from "../types.js";
 import { describeCauses, retryRead } from "./retryRead.js";
@@ -24,31 +24,40 @@ function documentFilter(ids: string[] | undefined, spaceId?: string) {
   return must.length ? { filter: { must } } : {};
 }
 
-/** Request-local, payload-only catalog. A hard ceiling bounds both memory and work;
- * exceeding it is an infrastructure error, never an incomplete identity decision. */
+/** Most documents documentHeaders reads; with HEADER_CHARS this bounds its memory. */
+export const MAX_CATALOG_DOCUMENTS = 50_000;
+/** Identity checks read the first 1,600 characters plus the few lines under the title. */
+const HEADER_CHARS = 4000;
+
+/** Request-local, payload-only catalog. Above the ceiling it throws
+ * DocumentCatalogTooLargeError rather than return a partial list, because a name missing
+ * from a partial list would look like a document that doesn't exist. */
 export async function documentHeaders(collection: string, spaceId?: string): Promise<ChunkPayload[]> {
   const out: ChunkPayload[] = [];
   let offset: string | number | null | undefined;
   try {
     do {
       const page = await retryRead(() => client.scroll(collection, {
-        limit: 128, offset,
+        limit: 512, offset,
         filter: { must: [{ key: "chunkIndex", match: { value: 0 } }, ...(spaceId !== undefined ? [{ key: "spaceId", match: { value: spaceId } }] : [])] },
         with_payload: ["documentId", "source", "text", "section", "chunkIndex", "spaceId"], with_vector: false,
       }));
       for (const point of page.points) {
         if (point.payload) {
           const payload = point.payload as unknown as ChunkPayload;
-          if (payload.text.length > 65536 || (payload.section?.length ?? 0) > 65536 || payload.source.length > 4096)
-            throw new Error("Document header exceeds catalog payload bound");
-          out.push(payload);
-          if (out.length > 4096) throw new Error("Document scope catalog exceeds 4096 headers");
+          if (out.length >= MAX_CATALOG_DOCUMENTS) throw new DocumentCatalogTooLargeError(MAX_CATALOG_DOCUMENTS);
+          out.push({
+            ...payload,
+            text: payload.text.slice(0, HEADER_CHARS),
+            ...(payload.section !== undefined ? { section: payload.section.slice(0, HEADER_CHARS) } : {}),
+          });
         }
       }
       offset = page.next_page_offset as typeof offset;
     } while (offset !== null && offset !== undefined);
     return out;
   } catch (e) {
+    if (e instanceof DocumentCatalogTooLargeError) throw e;
     throw failed(`Failed to read document scope catalog '${collection}'`, e);
   }
 }

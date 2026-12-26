@@ -1,5 +1,6 @@
 import { documentHeaders } from "./vectorStore.js";
 import { needsRewrite } from "../generation/rewrite.js";
+import { DocumentCatalogTooLargeError } from "../errors.js";
 import type { ChunkPayload } from "../types.js";
 
 export interface DocumentScope {
@@ -161,5 +162,11 @@ export function resolveFromHeaders(question: string, headers: ChunkPayload[]): D
 
 export async function resolveDocumentScope(question: string, collection: string, spaceId?: string): Promise<DocumentScope> {
   if (!explicitReferences(question).length) return { status: "unrestricted", references: [] };
-  return resolveFromHeaders(question, await documentHeaders(collection, spaceId));
+  try {
+    return resolveFromHeaders(question, await documentHeaders(collection, spaceId));
+  } catch (e) {
+    if (!(e instanceof DocumentCatalogTooLargeError)) throw e;
+    console.warn(`[scope] ${e.message}; searching all of them`);
+    return { status: "unrestricted", references: [] };
+  }
 }

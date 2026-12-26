@@ -15,6 +15,7 @@
 import { chunksByDocumentId, documentHeaders } from "./retrieval/vectorStore.js";
 import { mergeChunkTexts } from "./retrieval/context.js";
 import { generate, generateStream } from "./generation/llm.js";
+import { DocumentCatalogTooLargeError } from "./errors.js";
 import type { ModelKey } from "./generation/models.js";
 import { countTokens } from "./generation/tokens.js";
 import type { HistoryMessage } from "./generation/promptBuilder.js";
@@ -410,7 +411,16 @@ export async function planSummary(
   options: DocumentListOptions,
 ): Promise<SummaryPlan | null> {
   if (!detectSummaryIntent(question) && !listedCandidates(history)) return null;
-  return decideSummary(question, history, await listAvailableDocuments(options));
+  let docs: AvailableDocument[];
+  try {
+    docs = await listAvailableDocuments(options);
+  } catch (e) {
+    if (!(e instanceof DocumentCatalogTooLargeError)) throw e;
+    // "What is X about?" can still be answered by searching.
+    if (detectSummaryIntent(question) !== "strong") return null;
+    return { kind: "message", text: `There are too many documents here (over ${e.limit.toLocaleString("en-US")}) to find one by name. Ask a question about the document instead, or move it to a smaller Space.` };
+  }
+  return decideSummary(question, history, docs);
 }
 
 // ---------------------------------------------------------------------------------
