@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { HOSTED, type Hosted } from "./hosted.js";
 
 /**
@@ -54,6 +54,13 @@ const MAX_UID_LENGTH = 128;
 
 export class AuthError extends Error {}
 
+/** The keys that check tokens couldn't be fetched, so nothing is known about the token (a 503, not a 401). */
+export class SignInUnavailableError extends Error {}
+
+/** Failures to pick a key that are the token's own fault; any other failure is the key source's. */
+const isBadTokenKey = (e: unknown) =>
+  e instanceof errors.JWKSNoMatchingKey || e instanceof errors.JWKSMultipleMatchingKeys || e instanceof errors.JOSENotSupported;
+
 export type TokenVerifier = (token: string) => Promise<{ id: string; email: string | null }>;
 
 /**
@@ -61,15 +68,24 @@ export type TokenVerifier = (token: string) => Promise<{ id: string; email: stri
  * secret), issuer, audience, expiry, and a user id.
  */
 export function createTokenVerifier(opts: { issuer: string; audience: string; keys: JWTVerifyGetKey }): TokenVerifier {
+  const keys: JWTVerifyGetKey = async (header, token) => {
+    try {
+      return await opts.keys(header, token);
+    } catch (e) {
+      if (isBadTokenKey(e)) throw e;
+      throw new SignInUnavailableError(e instanceof Error ? e.message : String(e), { cause: e });
+    }
+  };
   return async (token) => {
     let payload;
     try {
-      ({ payload } = await jwtVerify(token, opts.keys, {
+      ({ payload } = await jwtVerify(token, keys, {
         issuer: opts.issuer,
         audience: opts.audience,
         algorithms: ["RS256"],
       }));
     } catch (e) {
+      if (e instanceof SignInUnavailableError) throw e;
       throw new AuthError(e instanceof Error ? e.message : String(e));
     }
     if (typeof payload.sub !== "string" || payload.sub.length === 0 || payload.sub.length > MAX_UID_LENGTH) {

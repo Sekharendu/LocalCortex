@@ -3,10 +3,12 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { inspect } from "node:util";
-import { createLocalJWKSet } from "jose";
+import { createLocalJWKSet, errors } from "jose";
 import {
   authConfigFromEnv,
   createTokenVerifier,
+  AuthError,
+  SignInUnavailableError,
   currentUser,
   requireAuth,
   type AuthUser,
@@ -61,6 +63,20 @@ describe("createTokenVerifier", () => {
     ["user id over 128 characters", () => signer.sign({ sub: "a".repeat(129) })],
   ])("rejects a token with %s", async (_name, make) => {
     await expect(verify(await make())).rejects.toThrow();
+  });
+  test.each([
+    ["the network is down", () => new TypeError("fetch failed")],
+    ["Google is too slow", () => new errors.JWKSTimeout()],
+    ["Google answers with an error", () => new errors.JOSEError("Expected 200 OK from the JSON Web Key Set HTTP response")],
+  ])("says sign-in is unavailable, not that the token is bad, when %s", async (_name, make) => {
+    const failing = createTokenVerifier({ issuer: TEST_ISSUER, audience: TEST_PROJECT_ID, keys: async () => { throw make(); } });
+    await expect(failing(await signer.sign({}))).rejects.toBeInstanceOf(SignInUnavailableError);
+    // A token that is bad on its own never gets as far as the keys.
+    await expect(failing("not-a-jwt")).rejects.toBeInstanceOf(AuthError);
+  });
+  test("a key Google doesn't list is a bad token", async () => {
+    const noKeys = createTokenVerifier({ issuer: TEST_ISSUER, audience: TEST_PROJECT_ID, keys: async () => { throw new errors.JWKSNoMatchingKey(); } });
+    await expect(noKeys(await signer.sign({}))).rejects.toBeInstanceOf(AuthError);
   });
   test("rejects garbage", async () => {
     await expect(verify("not-a-jwt")).rejects.toThrow();
