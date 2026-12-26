@@ -13,14 +13,26 @@ export class ApiError extends Error {
   }
 }
 
+const API_DOWN = "Can't reach LocalCortex. Start it with `docker compose --profile app up -d`, then try again.";
+
+/** fetch, with a dropped or refused connection reported in the app's own words. */
+async function reach(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(`${BASE}${path}`, init);
+  } catch (e) {
+    if (e instanceof TypeError) throw new ApiError(0, API_DOWN);
+    throw e; // aborted by the caller
+  }
+}
+
 async function errorFrom(res: Response): Promise<ApiError> {
   try {
     const body = (await res.json()) as { error?: unknown };
     if (typeof body.error === "string") return new ApiError(res.status, body.error);
   } catch {
-    // Not JSON. Every API error is JSON, so a bare 5xx comes from the Vite proxy
-    // failing to reach the API at all.
-    if (res.status >= 500) return new ApiError(res.status, "Can't reach the API. Is `pnpm dev` running?");
+    // Not JSON. Every API error is JSON, so a bare 5xx comes from the proxy in front
+    // (nginx or Vite) failing to reach the API at all.
+    if (res.status >= 500) return new ApiError(res.status, API_DOWN);
   }
   return new ApiError(res.status, `${res.status} ${res.statusText}`);
 }
@@ -43,7 +55,7 @@ async function apiFetch(path: string, init: RequestInit = {}): Promise<Response>
   const token = await tokenProvider();
   const headers = new Headers(init.headers);
   if (token) headers.set("authorization", `Bearer ${token}`);
-  const res = await fetch(`${BASE}${path}`, { ...init, headers });
+  const res = await reach(path, { ...init, headers });
   if (res.status === 401) onUnauthorized();
   return res;
 }
@@ -56,7 +68,7 @@ export interface AuthConfig {
 }
 
 export async function getAuthConfig(): Promise<AuthConfig> {
-  const res = await fetch(`${BASE}/auth/config`);
+  const res = await reach("/auth/config");
   if (!res.ok) throw await errorFrom(res);
   return (await res.json()) as AuthConfig;
 }

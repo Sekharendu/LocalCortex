@@ -1,7 +1,8 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as api from "../api";
 import { ApiError } from "../api";
 import { SUPPORTED_EXTENSIONS, type DocumentRecord } from "../types";
+import { API_BACK_EVENT } from "./chat";
 
 export type UploadStatus = "queued" | "indexing" | "done" | "failed";
 
@@ -127,6 +128,12 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     },
     [refresh],
   );
+
+  useEffect(() => {
+    const onBack = () => void refresh();
+    window.addEventListener(API_BACK_EVENT, onBack);
+    return () => window.removeEventListener(API_BACK_EVENT, onBack);
+  }, [refresh]);
 
   // One upload at a time: Ollama embeds one request at a time, so parallel uploads would
   // only queue up server-side and make every progress timer misleading.

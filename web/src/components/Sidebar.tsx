@@ -4,7 +4,7 @@ import { getHealth } from "../api";
 import { DEFAULT_VIEW, sortChats, type ChatListView } from "../lib/groups";
 import { chatPath, spacePath } from "../lib/route";
 import { besideSidebar } from "../lib/besideSidebar";
-import { useChat } from "../state/chat";
+import { API_BACK_EVENT, useChat } from "../state/chat";
 import { useDocuments } from "../state/documents";
 import type { ConversationSummary, Health, Space } from "../types";
 import {
@@ -25,6 +25,7 @@ import { Menu, MenuHeading } from "./Menu";
 import { ConfirmDialog, NameDialog } from "./Modal";
 
 const HEALTH_POLL_MS = 30_000;
+const HEALTH_POLL_DOWN_MS = 5_000;
 
 
 
@@ -32,13 +33,19 @@ function useHealth() {
   const [health, setHealth] = useState<Health | "unreachable" | null>(null);
   const [checking, setChecking] = useState(false);
   const alive = useRef(true);
+  const wasDown = useRef(false);
   const check = useCallback(async () => {
     setChecking(true);
     try {
       const h = await getHealth();
-      if (alive.current) setHealth(h);
+      if (!alive.current) return;
+      setHealth(h);
+      if (wasDown.current) window.dispatchEvent(new Event(API_BACK_EVENT));
+      wasDown.current = false;
     } catch {
-      if (alive.current) setHealth("unreachable");
+      if (!alive.current) return;
+      setHealth("unreachable");
+      wasDown.current = true;
     } finally {
       if (alive.current) setChecking(false);
     }
@@ -46,12 +53,15 @@ function useHealth() {
   useEffect(() => {
     alive.current = true;
     void check();
-    const t = setInterval(() => void check(), HEALTH_POLL_MS);
     return () => {
       alive.current = false;
-      clearInterval(t);
     };
   }, [check]);
+  const pollMs = health === "unreachable" ? HEALTH_POLL_DOWN_MS : HEALTH_POLL_MS;
+  useEffect(() => {
+    const t = setInterval(() => void check(), pollMs);
+    return () => clearInterval(t);
+  }, [check, pollMs]);
   return { health, checking, check };
 }
 

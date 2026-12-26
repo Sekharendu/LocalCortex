@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { getAuthConfig } from "../api";
 import { useAuth, type SocialProvider } from "../state/auth";
 import { App } from "../App";
 import { ChatProvider } from "../state/chat";
@@ -8,6 +9,13 @@ import { UsageProvider } from "../state/usage";
 /** Shows the app when login is off or the user is signed in; otherwise the sign-in screen. */
 export function AuthGate() {
   const auth = useAuth();
+  const { status, retry } = auth;
+  // While the API is down, ask quietly every few seconds and carry on once it answers.
+  useEffect(() => {
+    if (status !== "error") return;
+    const t = setInterval(() => void getAuthConfig().then(retry, () => {}), 5_000);
+    return () => clearInterval(t);
+  }, [status, retry]);
   if (auth.status === "loading") return <Centered><span className="spinner" aria-label="Loading" /></Centered>;
   if (auth.status === "error") {
     return (

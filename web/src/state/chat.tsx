@@ -6,6 +6,9 @@ import { startTurn, withUnsavedQuestion } from "../lib/turn";
 import { splitErrorFooter, streamingAnswerText } from "../lib/format";
 import type { AnswerModel, Citation, Conversation, ConversationSummary, Message, Space, stepName } from "../types";
 
+/** Fired on window when the API answers again after being unreachable. */
+export const API_BACK_EVENT = "localcortex:api-back";
+
 /** Fired on window when an answer stream ends (finished, stopped or failed). */
 export const ANSWER_FINISHED_EVENT = "localcortex:answer-finished";
 
@@ -116,6 +119,8 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const streamRef = useRef<StreamRequest | null>(null);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
+  const loadStateRef = useRef(loadState);
+  loadStateRef.current = loadState;
   const chatsRef = useRef(chats);
   chatsRef.current = chats;
 
@@ -142,15 +147,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
+  const loadModels = useCallback(() => {
     api.listModels().then(
       (m) => {
         setModels(m.models);
-        setModel(m.default);
+        setModel((current) => (m.models.some((x) => x.key === current) ? current : m.default));
       },
       (e) => setNotice(`Couldn't load the answer models: ${messageOf(e)}`),
     );
   }, []);
+  useEffect(loadModels, [loadModels]);
 
   const createSpace = useCallback(async (name: string) => {
     const space = await api.createSpace(name);
@@ -195,6 +201,19 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setLoadError((s) => ({ ...s, [id]: messageOf(e) }));
     }
   }, []);
+
+  // Load again what failed while the API was down, without touching the page or unsent text.
+  useEffect(() => {
+    const onBack = () => {
+      setNotice(null);
+      loadModels();
+      void refreshSpaces();
+      void refreshChats();
+      for (const [id, state] of Object.entries(loadStateRef.current)) if (state === "error") void open(id);
+    };
+    window.addEventListener(API_BACK_EVENT, onBack);
+    return () => window.removeEventListener(API_BACK_EVENT, onBack);
+  }, [loadModels, refreshSpaces, refreshChats, open]);
 
   const create = useCallback(async (spaceId: string) => {
     const c = await api.createConversation(spaceId);
