@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { removeFailedIngest } from "./cleanup.js";
 import { loadDocument } from "./loader.js";
 import {
   chunkText,
@@ -203,10 +204,13 @@ export async function ingestDocument(
       ...(c.section ? { section: c.section } : {}),
     },
   }));
+  let storing = false;
   try {
     await ensureCollection(collection);
+    storing = true;
     await upsertChunks(collection, chunkPoints);
   } catch (e) {
+    if (storing) await removeFailedIngest(collection, documentId);
     return {
       success: false,
       documentId,
@@ -228,6 +232,7 @@ export async function ingestDocument(
     });
     await recordChunks(chunks.map((c) => c.text));
   } catch (e) {
+    await removeFailedIngest(collection, documentId);
     return {
       success: false,
       documentId,

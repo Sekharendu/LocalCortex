@@ -359,6 +359,8 @@ export async function listCollections(): Promise<string[]> {
 export async function documentIdCounts(collection: string): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   try {
+    // A fresh install has no collection until the first upload.
+    if (!(await retryRead(() => client.collectionExists(collection))).exists) return counts;
     let offset: string | number | null | undefined = undefined;
     do {
       const page: Awaited<ReturnType<typeof client.scroll>> = await retryRead(() => client.scroll(collection, {

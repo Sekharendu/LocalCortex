@@ -26,6 +26,7 @@ import {
   ensureSpaceIndex,
   assignUnscopedPoints,
   countUnscopedPoints,
+  documentIdCounts,
 } from "./retrieval/vectorStore.js";
 import { ANSWER_MODELS, DEFAULT_MODEL, isModelKey, type ModelKey } from "./generation/models.js";
 import { fetchProxyUsage, sendProxyInterest } from "./generation/llm.js";
@@ -895,11 +896,28 @@ async function assignPreSpaceData(): Promise<void> {
   console.log(`[spaces] moved ${unscopedRecords} file(s) and ${moved} chunk(s) from before Spaces into "${general.name}"`);
 }
 
+/**
+ * Chunks in the collection with no record answer questions but aren't in the Files panel. Only
+ * reported, never deleted: another checkout may share the collection.
+ */
+async function warnAboutUnlistedChunks(): Promise<void> {
+  const counts = await documentIdCounts(DEFAULT_COLLECTION);
+  const known = new Set((await listDocuments()).map((d) => d.id));
+  const unlisted = [...counts.keys()].filter((id) => !known.has(id));
+  if (!unlisted.length) return;
+  // eslint-disable-next-line no-console
+  console.warn(
+    `[documents] ${unlisted.length} document(s) in '${DEFAULT_COLLECTION}' are searchable but not in the document list. ` +
+      "To see and list them: npx tsx scripts/reconcile-documents.ts",
+  );
+}
+
 /** Upkeep that must not stop the API from starting. */
 async function startupChecks(): Promise<void> {
   const failed = (what: string) => (e: unknown) => console.error(`[startup] ${what} failed:`, errorText(e));
   await removeOldUploads().catch(failed("removing old uploads"));
   await ensureDocumentBackup().catch(failed("backing up the document list"));
+  await warnAboutUnlistedChunks().catch(failed("checking for unlisted documents"));
 }
 
 app.listen(PORT, () => {

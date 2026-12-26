@@ -7,6 +7,7 @@ import {
   hybridSearch,
   deleteByDocumentId,
   countByDocumentId,
+  documentIdCounts,
   type ChunkPoint,
 } from "../src/retrieval/vectorStore.js";
 import { sparseVectorFor } from "../src/retrieval/sparse.js";
@@ -70,6 +71,10 @@ describe("vectorStore", () => {
     expect(top.payload?.source).toBe("t.pdf");
     expect(top.payload?.page).toBe(1);
     expect(top.payload?.chunkIndex).toBe(0);
+  });
+
+  test.skipIf(!qdrantUp)("a collection that doesn't exist yet has no documents", async () => {
+    expect((await documentIdCounts(`missing-${randomUUID()}`)).size).toBe(0);
   });
 
   test.skipIf(!qdrantUp)("documentId filter restricts search to one document", async () => {
