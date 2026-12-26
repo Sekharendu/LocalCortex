@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import * as api from "../api";
 import { ApiError } from "../api";
 import { createAnswerReveal } from "../lib/answerReveal";
+import { startTurn, withUnsavedQuestion } from "../lib/turn";
 import { splitErrorFooter, streamingAnswerText } from "../lib/format";
 import type { AnswerModel, Citation, Conversation, ConversationSummary, Message, Space, stepName } from "../types";
 
@@ -206,7 +207,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const send = useCallback(
-    async (id: string, content: string, model: string) => {
+    async (id: string, content: string, model: string, retry = false) => {
       if (streamRef.current) return;
       const controller = new AbortController();
       const reveal = createAnswerReveal((text) => {
@@ -221,7 +222,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setStream((s) => s && { ...s, phase });
       };
       setFailures((f) => without(f, id));
-      appendLocal(id, localMessage("user", content));
+      const question = localMessage("user", content);
+      const { earlierIds } = startTurn(conversationsRef.current[id]?.messages ?? [], question, retry);
+      setConversations((all) => {
+        const c = all[id];
+        return c ? { ...all, [id]: { ...c, messages: startTurn(c.messages, question, retry).messages } } : all;
+      });
       setStream({ conversationId: id, text: "", citations: [], startedAt: Date.now(), firstTokenAt: null, phase: "receiving", step: [] });
 
       let text = "";
@@ -229,7 +235,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       let failed: string | null = null;
       try {
         try {
-          const res = await api.sendMessage(id, content, model, controller.signal);
+          const res = await api.sendMessage(id, content, model, controller.signal, retry);
           if (streamRef.current !== active) return;
           void refreshChats(); // the server titles a new chat before it starts streaming
           for await (const event of res.events) {
@@ -275,14 +281,16 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           const fresh = await api.getConversation(id, controller.signal);
           if (streamRef.current !== active) return;
           // Deleting this chat while the final GET is in flight must not restore it.
-          setConversations((all) => all[id] ? { ...all, [id]: fresh } : all);
+          const messages = withUnsavedQuestion(fresh.messages, question, earlierIds);
+          setConversations((all) => all[id] ? { ...all, [id]: { ...fresh, messages } } : all);
           const last = fresh.messages.at(-1);
           const savedError = last?.role === "assistant" && last.status === "error";
           const streamError = failed ?? answer.error;
           if (streamError && !savedError) setFailures((f) => ({ ...f, [id]: streamError }));
         } catch (e) {
           if (streamRef.current !== active) return;
-          if (answerText) appendLocal(id, localMessage("assistant", answerText, { citations, model }));
+          const cutOff = failed !== null || answer.error !== null;
+          if (answerText) appendLocal(id, localMessage("assistant", answerText, { citations, model, status: cutOff ? "interrupted" : null }));
           setFailures((f) => ({ ...f, [id]: failed ?? answer.error ?? messageOf(e) }));
         }
       } finally {
@@ -302,7 +310,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   const retry = useCallback(
     (id: string, model: string) => {
       const lastQuestion = conversationsRef.current[id]?.messages.findLast((m) => m.role === "user");
-      if (lastQuestion) void send(id, lastQuestion.content, model);
+      if (lastQuestion) void send(id, lastQuestion.content, model, true);
     },
     [send],
   );

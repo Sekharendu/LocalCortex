@@ -47,6 +47,7 @@ import { lockChat } from "./chatLock.js";
 import { badUpload, errorResponse, errorText } from "./httpErrors.js";
 import {
   appendMessage,
+  failedTurn,
   createConversation,
   deleteConversation,
   getConversation,
@@ -527,7 +528,7 @@ app.delete(
 app.post(
   "/conversations/:id/messages",
   route(async (req, res) => {
-    const body = req.body as { content?: unknown; model?: unknown } | undefined;
+    const body = req.body as { content?: unknown; model?: unknown; retry?: unknown } | undefined;
     const content = body?.content;
     const wantsNdjson = req.headers?.accept?.includes("application/x-ndjson");
     const problem = questionProblem(content, "content");
@@ -562,6 +563,7 @@ app.post(
       await answerInChat({
         res, conversation, content, model, controller,
         wantsNdjson: Boolean(wantsNdjson),
+        retry: body?.retry === true,
       });
     } finally {
       release();
@@ -571,21 +573,26 @@ app.post(
 
 /**
  * Saves the question, streams the answer and saves it. The caller holds the chat's lock.
+ * A retry answers the saved question again and replaces its failed answer.
  */
-async function answerInChat({ res, conversation, content, model, controller, wantsNdjson }: {
+async function answerInChat({ res, conversation, content, model, controller, wantsNdjson, retry }: {
   res: Response;
   conversation: NonNullable<Awaited<ReturnType<typeof getConversation>>>;
   content: string;
   model: ModelKey;
   controller: AbortController;
   wantsNdjson: boolean;
+  retry: boolean;
 }): Promise<void> {
+  const turn = retry ? failedTurn(conversation.messages, content) : null;
+  const replaces = turn?.failedIds ?? [];
   // Only completed turns go into memory; a half-written or failed answer would mislead.
   const history = conversation.messages
+    .slice(0, turn?.questionIndex)
     .filter((m) => m.status === null)
     .map((m) => ({ role: m.role, content: m.content }));
 
-  await appendMessage(conversation.id, { role: "user", content });
+  if (!turn) await appendMessage(conversation.id, { role: "user", content });
   if (conversation.messages.length === 0 && conversation.title === DEFAULT_TITLE) {
     await renameConversation(conversation.id, titleFrom(content));
   }
@@ -618,12 +625,12 @@ async function answerInChat({ res, conversation, content, model, controller, wan
     }));
   } catch (e) {
     if (controller.signal.aborted) {
-      await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model });
+      await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model }, replaces);
       if (wantsNdjson && !res.writableEnded) res.end();
       return;
     }
     const msg = e instanceof Error ? e.message : String(e);
-    await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg });
+    await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg }, replaces);
     console.error(`[answer] conversation ${conversation.id}: ${msg}`);
     if (wantsNdjson) {
       await send({ type: "error", message: `Failed to answer question: ${msg}` });
@@ -670,7 +677,7 @@ async function answerInChat({ res, conversation, content, model, controller, wan
     }
   } finally {
     try {
-      await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model, failedReason: msg || null });
+      await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model, failedReason: msg || null }, replaces);
     } catch (e) {
       // e.g. the chat was deleted while answering. The response is already under way,
       // so there's no status left to report this with.

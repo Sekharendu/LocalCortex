@@ -113,12 +113,34 @@ export async function getConversation(id: string): Promise<Conversation | null> 
   return { ...toSummary(conv.rows[0]), messages: msgs.rows.map(toMessage) };
 }
 
-/** Appends a message and bumps the conversation's updated_at in one transaction. */
+/**
+ * On a retry: the saved question to answer again and the failed answers to replace.
+ * Null when the question isn't the last one saved, or already has a complete answer.
+ */
+export function failedTurn(
+  messages: Pick<Message, "id" | "role" | "content" | "status">[],
+  content: string,
+): { questionIndex: number; failedIds: string[] } | null {
+  const questionIndex = messages.map((m) => m.role).lastIndexOf("user");
+  if (questionIndex < 0 || messages[questionIndex].content !== content) return null;
+  const answers = messages.slice(questionIndex + 1);
+  if (answers.some((m) => m.status === null)) return null;
+  return { questionIndex, failedIds: answers.map((m) => m.id) };
+}
+
+/**
+ * Appends a message and bumps the conversation's updated_at in one transaction.
+ * `replaces` are earlier messages of this chat to delete with it (a retried answer).
+ */
 export async function appendMessage(
   conversationId: string,
   message: { role: MessageRole; content: string; citations?: Citation[] | null; status?: MessageStatus | null; model?: string | null; failedReason?: string | null },
+  replaces: string[] = [],
 ): Promise<Message> {
   return withTransaction(async (client) => {
+    if (replaces.length) {
+      await client.query("DELETE FROM messages WHERE conversation_id = $1 AND id::text = ANY($2::text[])", [conversationId, replaces]);
+    }
     const { rows } = await client.query<MessageRow>(
       `INSERT INTO messages (conversation_id, role, content, citations, status, model, failed_reason)
        VALUES ($1, $2, $3, $4, $5, $6, $7)

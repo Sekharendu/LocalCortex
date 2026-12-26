@@ -120,12 +120,13 @@ function parseStatus(buffer: string, piece: string): { events: StreamEvent[]; re
  * Sends a message and resolves once the answer starts streaming. Failures before the
  * stream starts (400/404/503) reject with an ApiError; aborting `signal` stops the
  * answer server-side too (the server cancels generation when the connection drops).
+ * `retry` answers the last question again instead of adding it a second time.
  */
-export async function sendMessage(id: string, content: string, model: string, signal: AbortSignal): Promise<MessageStream> {
+export async function sendMessage(id: string, content: string, model: string, signal: AbortSignal, retry = false): Promise<MessageStream> {
   const res = await apiFetch(`/conversations/${encodeURIComponent(id)}/messages`, {
     method: "POST",
     headers: {"accept":"application/x-ndjson","content-type":"application/json"},
-    body: JSON.stringify({ content, model }),
+    body: JSON.stringify({ content, model, retry }),
     signal,
   });
   if (!res.ok) throw await errorFrom(res);
