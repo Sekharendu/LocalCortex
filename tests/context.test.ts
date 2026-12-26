@@ -3,7 +3,7 @@ import { mergeChunkTexts, selectPassages, type DocumentHits } from "../src/retri
 import { contextBudget } from "../src/rag.js";
 import { countTokens } from "../src/generation/tokens.js";
 import type { ChunkPayload } from "../src/types.js";
-import { ollamaUp } from "./helpers/stack.js";
+import { llama3Up } from "./helpers/stack.js";
 import type { RetrievedChunk } from "../src/retrieval/retriever.js";
 
 // Chunks the way the recursive chunker makes them: each repeats the tail of the previous.
@@ -125,7 +125,7 @@ describe("selectPassages", () => {
 
 describe("countTokens", () => {
   // The budget is only right if our count matches what llama3 actually reads.
-  test.skipIf(!ollamaUp)("agrees with Ollama's prompt_eval_count", async () => {
+  test.skipIf(!llama3Up)("agrees with Ollama's prompt_eval_count", async () => {
     // A fresh prompt each run, so Ollama can't reuse a cached prefix and under-report.
     const text = `Run ${Date.now()}: Full-time employees accrue 15 days of paid vacation per year; after five years of service this rises to 20 days. Unused days (up to 5) carry over.`;
     const res = await fetch(`${process.env.OLLAMA_URL ?? "http://localhost:11434"}/api/generate`, {
