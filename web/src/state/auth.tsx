@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { deleteApp, initializeApp, type FirebaseApp } from "firebase/app";
+import { initializeApp } from "firebase/app";
 import {
   getAuth,
   GithubAuthProvider,
@@ -61,7 +61,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    let app: FirebaseApp | null = null;
     let unsubscribe = () => {};
     setStatus("loading");
     setError(null);
@@ -72,11 +71,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setStatus("disabled");
           return;
         }
-        // A named app per attempt, so a retry (or StrictMode's double effect) never
-        // collides with one that is still being deleted.
-        app = initializeApp(
+        // The saved session is stored under the app's name, so the name must be the same on every
+        // load. Calling this again (a retry, StrictMode's double effect) returns the same app.
+        const app = initializeApp(
           { apiKey: config.apiKey, projectId: config.projectId, authDomain: config.authDomain ?? `${config.projectId}.firebaseapp.com` },
-          `localcortex-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          "localcortex",
         );
         const firebaseAuth = getAuth(app);
         auth.current = firebaseAuth;
@@ -107,7 +106,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
       auth.current = null;
       setAuthHandlers({ token: async () => null, unauthorized: () => {} });
-      if (app) void deleteApp(app);
     };
   }, [attempt]);
 
