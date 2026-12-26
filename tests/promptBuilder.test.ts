@@ -5,6 +5,7 @@ import {
   formatHistory,
   HISTORY_MAX_MESSAGES,
   HISTORY_MAX_ASSISTANT_CHARS,
+  HISTORY_MAX_USER_CHARS,
   NO_CONTEXT_INSTRUCTION,
   type HistoryMessage,
 } from "../src/generation/promptBuilder.js";
@@ -67,14 +68,14 @@ describe("formatHistory", () => {
     expect(lines.at(-1)).toContain("message 9");
   });
 
-  test("trims long assistant replies but never user messages", () => {
-    const longText = "x".repeat(HISTORY_MAX_ASSISTANT_CHARS + 500);
+  test("trims long messages from both sides", () => {
+    const longText = "x".repeat(Math.max(HISTORY_MAX_ASSISTANT_CHARS, HISTORY_MAX_USER_CHARS) + 500);
     const out = formatHistory([
       { role: "user", content: longText },
       { role: "assistant", content: longText },
     ]);
     const [userLine, assistantLine] = out.split("\n");
-    expect(userLine).toBe(`User: ${longText}`);
+    expect(userLine).toBe(`User: ${"x".repeat(HISTORY_MAX_USER_CHARS)}…`);
     expect(assistantLine).toBe(`Assistant: ${"x".repeat(HISTORY_MAX_ASSISTANT_CHARS)}…`);
   });
 });

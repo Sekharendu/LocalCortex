@@ -3,7 +3,7 @@ import { retrieve, type RetrievedChunk, type RetrieveOptions } from "./retrieval
 import { buildPrompt, type HistoryMessage } from "./generation/promptBuilder.js";
 import { generate, generateStream, LEGACY_RAG_SYSTEM_PROMPT } from "./generation/llm.js";
 import { PARTIAL_ANSWER_SYSTEM_PROMPT, C_SYSTEM_PROMPT, type PromptVariant } from "./generation/promptVariants.js";
-import { rewriteFollowUp } from "./generation/rewrite.js";
+import { needsRewrite, rewriteFollowUp } from "./generation/rewrite.js";
 import { countTokens } from "./generation/tokens.js";
 import { assembleContext } from "./retrieval/context.js";
 import { contextConfig, retrievalConfig, rewriteConfig, rerankConfig, answerSettings, answerConfig, type AnswerProfile } from "./config.js";
@@ -105,8 +105,12 @@ export async function retrieveForQuestion(
   const requestedTopK = retrieveOptions.topK;
   retrieveOptions.topK ??= settings.topK;
   signal?.throwIfAborted();
-  // "hi" or "thanks" is not a question this one could be following up on.
-  const previousQuestion = [...history].reverse().find((m) => m.role === "user" && !smallTalkReply(m.content))?.content;
+  // Only a question that refers back is searched together with an earlier one; mixing a
+  // standalone question with the previous topic buried its own answer. "hi" or "thanks"
+  // is not a question this one could be following up on.
+  const previousQuestion = needsRewrite(question)
+    ? [...history].reverse().find((m) => m.role === "user" && !smallTalkReply(m.content))?.content
+    : undefined;
   const documentScope = retrieveOptions.documentScope ?? await resolveDocumentScope(
     scopeQuestion(question, history.filter(m => m.role === "user").map(m => m.content)),
     retrieveOptions.collection ?? retrievalConfig.collection,

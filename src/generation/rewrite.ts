@@ -1,6 +1,6 @@
 import { rewriteConfig } from "../config.js";
 import { generate } from "./llm.js";
-import { HISTORY_MAX_MESSAGES, type HistoryMessage } from "./promptBuilder.js";
+import { HISTORY_MAX_MESSAGES, HISTORY_MAX_USER_CHARS, type HistoryMessage } from "./promptBuilder.js";
 import { isRefusal } from "./refusal.js";
 
 // Turns a follow-up that refers back ("tell me more about him") into a question that
@@ -64,10 +64,8 @@ export function buildRewritePrompt(history: HistoryMessage[], question: string):
     .filter((m) => !(m.role === "assistant" && isRefusal(m.content)))
     .slice(-HISTORY_MAX_MESSAGES)
     .map((m) => {
-      const text =
-        m.role === "assistant" && m.content.length > REWRITE_ASSISTANT_CHARS
-          ? `${m.content.slice(0, REWRITE_ASSISTANT_CHARS)}…`
-          : m.content;
+      const limit = m.role === "assistant" ? REWRITE_ASSISTANT_CHARS : HISTORY_MAX_USER_CHARS;
+      const text = m.content.length > limit ? `${m.content.slice(0, limit)}…` : m.content;
       return `${m.role === "user" ? "User" : "Assistant"}: ${text.replace(/\s+/g, " ").trim()}`;
     });
   return `Conversation:\n${lines.join("\n")}\nLatest question: ${question}\nStandalone question:`;

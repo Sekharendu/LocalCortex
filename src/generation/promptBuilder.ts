@@ -32,15 +32,15 @@ export interface HistoryMessage {
 // out the retrieved context in the model's window.
 export const HISTORY_MAX_MESSAGES = 6;
 export const HISTORY_MAX_ASSISTANT_CHARS = 800;
+/** A pasted wall of text in an earlier turn must not take the documents' share of the window. */
+export const HISTORY_MAX_USER_CHARS = 800;
 
 export function formatHistory(history: HistoryMessage[]): string {
   return history
     .slice(-HISTORY_MAX_MESSAGES)
     .map((m) => {
-      const text =
-        m.role === "assistant" && m.content.length > HISTORY_MAX_ASSISTANT_CHARS
-          ? `${m.content.slice(0, HISTORY_MAX_ASSISTANT_CHARS)}…`
-          : m.content;
+      const limit = m.role === "assistant" ? HISTORY_MAX_ASSISTANT_CHARS : HISTORY_MAX_USER_CHARS;
+      const text = m.content.length > limit ? `${m.content.slice(0, limit)}…` : m.content;
       return `${m.role === "user" ? "User" : "Assistant"}: ${text}`;
     })
     .join("\n");
