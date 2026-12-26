@@ -1,6 +1,6 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { randomUUID } from "node:crypto";
-import multer, { MulterError } from "multer";
+import multer from "multer";
 import { mkdirSync } from "node:fs";
 import { extname } from "node:path";
 import { unlink } from "node:fs/promises";
@@ -41,6 +41,7 @@ import {
 } from "./spaceStore.js";
 import { retrievalConfig } from "./config.js";
 import { postgresReachable } from "./db.js";
+import { badUpload, errorResponse, errorText } from "./httpErrors.js";
 import {
   appendMessage,
   createConversation,
@@ -95,6 +96,11 @@ const upload = multer({
     cb(new UnsupportedFileTypeError(`unsupported file type '${ext}' (supported: ${SUPPORTED_EXTENSIONS.join(", ")})`));
   },
 });
+
+/** Reads the one uploaded file. A form that's cut off or malformed is the sender's 400, not a 500. */
+const receiveFile = (req: Request, res: Response, next: NextFunction): void => {
+  upload.single("file")(req, res, (err?: unknown) => (err ? next(badUpload(err)) : next()));
+};
 
 /**
  * description: Pings a URL with a strict timeout to verify service availability.
@@ -172,7 +178,7 @@ app.use(searchRouter);
 // Legacy route: files go to the caller's General Space. The UI uploads to /spaces/:id/ingest.
 app.post(
   "/ingest",
-  upload.single("file"),
+  receiveFile,
   route(async (req, res) => {
     try {
       const space = await getOrCreateDefaultSpace(ownerId(res));
@@ -828,7 +834,7 @@ app.get(
 
 app.post(
   "/spaces/:id/ingest",
-  upload.single("file"),
+  receiveFile,
   route(async (req, res) => {
     if (!(await ownedSpace(res, req.params.id))) {
       if (req.file) await unlink(req.file.path).catch(() => {});
@@ -848,35 +854,19 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   // Mid-stream failures can't change the status any more; log and close.
   if (res.headersSent) {
     // eslint-disable-next-line no-console
-    console.error("[unhandled after headers sent]", err);
+    console.error(`[unhandled after headers sent] ${errorText(err)}`);
     if (!res.writableEnded) res.end();
     return;
   }
-  if (err instanceof UnsupportedFileTypeError) {
-    res.status(400).json({ error: err.message });
-    return;
-  }
-  if (err instanceof MulterError && err.code === "LIMIT_FILE_SIZE") {
-    res.status(413).json({ error: `upload too large (max ${MAX_INGEST_BYTES} bytes)` });
-    return;
-  }
-  // express.json() parse failures arrive as SyntaxError with type=entity.parse.failed
-  if (
-    err instanceof SyntaxError &&
-    typeof (err as unknown as { type?: string }).type === "string" &&
-    (err as unknown as { type: string }).type === "entity.parse.failed"
-  ) {
-    res.status(400).json({ error: "request body is not valid JSON" });
-    return;
-  }
-  // Postgres refusing connections (container stopped) is an infra outage, not a bug.
-  if ((err as { code?: string } | null)?.code === "ECONNREFUSED") {
-    res.status(503).json({ error: "database unreachable -- is the postgres container running? (docker compose up -d postgres)" });
+  const known = errorResponse(err);
+  if (known) {
+    res.status(known.status).json({ error: known.error });
     return;
   }
   // eslint-disable-next-line no-console
-  console.error("[unhandled]", err);
-  res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  console.error(`[unhandled] ${errorText(err)}`);
+  // The details stay in the log: an unexpected error can name tables, paths or addresses.
+  res.status(500).json({ error: "something went wrong on the server; the API log has the details" });
 });
 
 // Re-export getDocument for completeness/tests if needed elsewhere
@@ -902,7 +892,7 @@ async function assignPreSpaceData(): Promise<void> {
 
 /** Upkeep that must not stop the API from starting. */
 async function startupChecks(): Promise<void> {
-  const failed = (what: string) => (e: unknown) => console.error(`[startup] ${what} failed:`, e instanceof Error ? e.message : String(e));
+  const failed = (what: string) => (e: unknown) => console.error(`[startup] ${what} failed:`, errorText(e));
   await removeOldUploads().catch(failed("removing old uploads"));
 }
 
@@ -912,7 +902,7 @@ app.listen(PORT, () => {
   void assignPreSpaceData()
     .catch((e) => {
       // eslint-disable-next-line no-console
-      console.error("[spaces] could not assign files from before Spaces (retried on next start):", e);
+      console.error("[spaces] could not assign files from before Spaces (retried on next start):", errorText(e));
     })
     .then(startupChecks);
 });
