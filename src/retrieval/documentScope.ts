@@ -59,13 +59,31 @@ function spacedFileNames(question: string, headers: ChunkPayload[]): string[] {
   return found;
 }
 
+// Where a second question starts: ", and is it paid?", but not "salary and benefits".
+const SECOND_QUESTION = /,?\s+(?:and|but)\s+(?=(?:is|are|was|were|do|does|did|can|could|will|would|should|has|have|who|what|when|where|why|how|which)\b)/i;
+// "this file", "the same one": these point at the earlier document, not at the first clause.
+const POINTS_OUTSIDE = /\b(?:this|that|these|those|same|former|latter)\b/i;
+
+/** Whether a message that names no document keeps the one named earlier in the chat.
+ * In "How many vacation days do employees get, and is it paid?" the "it" is the first
+ * clause's own subject, so the question stands alone. In doubt it inherits: a wrong
+ * inheritance can still widen to the whole Space, a wrong break loses the file. */
+export function shouldInheritScope(question: string): boolean {
+  if (!needsRewrite(question)) return false;
+  const second = question.search(SECOND_QUESTION);
+  if (second < 0 || POINTS_OUTSIDE.test(question)) return true;
+  const first = question.slice(0, second).trim();
+  // "Thanks, and is it paid?" has a first clause with nothing for "it" to mean.
+  return needsRewrite(first) || first.split(/\s+/).length < 4;
+}
+
 /** Choose original user text before any LLM rewrite. A standalone question ends
  * inheritance; a new explicit reference replaces the old constraint. */
 export function scopeQuestion(question: string, earlierUserQuestions: string[] = []): string {
   // Only a direct revision request binds to the inherited document. "And what
   // about model version 2?" remains topic text, not a document revision selector.
   const directQualifier = /^\s*(?:(?:and|also)\s+)?(?:(?:what\s+(?:does|about)|how\s+about|use|using|in|for)\s+)?(?:the\s+)?(?:version|revision|rev\.?|v|effective(?:\s+date)?)\s*[:=]?\s*\d/i.test(question);
-  if (explicitReferences(question).length || (!needsRewrite(question) && !directQualifier)) return question;
+  if (explicitReferences(question).length || (!shouldInheritScope(question) && !directQualifier)) return question;
   const pendingQualifiers = followupVersions(question);
   for (let i = earlierUserQuestions.length - 1; i >= 0; i--) {
     const previous = earlierUserQuestions[i]!;
@@ -81,7 +99,7 @@ export function scopeQuestion(question: string, earlierUserQuestions: string[] =
         return `${guessed.includes(ref) ? `in ${ref}` : `document "${ref}"`} ${tokens.map(t => t.replace("version:", "version ").replace("date:", "effective ")).join(" ")}:`;
       }).join("\n");
     }
-    if (!needsRewrite(previous)) break;
+    if (!shouldInheritScope(previous)) break;
     pendingQualifiers.push(...followupVersions(previous));
   }
   return question;

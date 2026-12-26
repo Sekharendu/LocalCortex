@@ -8,7 +8,7 @@ vi.mock("../src/retrieval/retriever.js", () => ({ retrieve: mock.retrieve }));
 vi.mock("../src/retrieval/vectorStore.js", async (original) => ({ ...(await original<object>()), documentHeaders: mock.headers }));
 vi.mock("../src/retrieval/localReranker.js", () => ({ rerankLocal: mock.local }));
 vi.mock("../src/generation/rewrite.js", async (original) => ({ ...(await original<object>()), rewriteFollowUp: mock.rewrite }));
-import { resolveDocumentScope, resolveFromHeaders } from "../src/retrieval/documentScope.js";
+import { resolveDocumentScope, resolveFromHeaders, shouldInheritScope } from "../src/retrieval/documentScope.js";
 import { retrieveForQuestion } from "../src/rag.js";
 import { contextConfig, rerankConfig } from "../src/config.js";
 import { DocumentCatalogTooLargeError } from "../src/errors.js";
@@ -84,6 +84,45 @@ describe("standalone questions and follow-ups", () => {
   });
 });
 
+describe("whether a question keeps the earlier file", () => {
+  test.each([
+    "What does it say about overtime?",
+    "Tell me more about that",
+    "And after five years?",
+    "What about contractors?",
+    "Is it paid, and how many days do I get?",
+    "Thanks, and is it paid?",
+    "What are the salary and benefits in it?",
+    "How many vacation days are there, and does this file mention overtime?",
+  ])("follow-up: %s", question => expect(shouldInheritScope(question)).toBe(true));
+
+  test.each([
+    "How many vacation days do employees get?",
+    "How many vacation days do employees get, and is it paid?",
+    "Who approves parental leave, and when do they reply?",
+  ])("stands alone: %s", question => expect(shouldInheritScope(question)).toBe(false));
+});
+
+describe("a file inherited from an earlier question", () => {
+  const history = [{ role: "user" as const, content: "What does lab.txt say about opening hours?" }];
+  const question = "How many vacation days do employees get, and is it paid?";
+  test("is a preference: nothing in it, so the whole Space is searched", async () => {
+    mock.retrieve.mockImplementation(async (_q, o) => (o.documentScope.documentIds ? [] : [hit]));
+    const result = await retrieveForQuestion(question, { history });
+    expect(result.chunks).toEqual([hit]);
+    expect(mock.retrieve.mock.calls.at(-1)![1].documentScope.status).toBe("unrestricted");
+  });
+  test("is kept when it has the answer", async () => {
+    await retrieveForQuestion("And when does it close?", { history });
+    expect(mock.retrieve).toHaveBeenCalledTimes(1);
+    expect(mock.retrieve.mock.calls[0]![1].documentScope.documentIds).toEqual(["lab"]);
+  });
+  test("a file named in this very question is never widened", async () => {
+    mock.retrieve.mockResolvedValue([]);
+    expect((await retrieveForQuestion("How many vacation days are in lab.txt?", { history })).chunks).toEqual([]);
+    expect(mock.retrieve).toHaveBeenCalledTimes(1);
+  });
+});
 
 test("a Space over the catalog ceiling is searched whole, with a warning", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

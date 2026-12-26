@@ -111,11 +111,16 @@ export async function retrieveForQuestion(
   const previousQuestion = needsRewrite(question)
     ? [...history].reverse().find((m) => m.role === "user" && !smallTalkReply(m.content))?.content
     : undefined;
-  const documentScope = retrieveOptions.documentScope ?? await resolveDocumentScope(
-    scopeQuestion(question, history.filter(m => m.role === "user").map(m => m.content)),
+  const scopeText = scopeQuestion(question, history.filter(m => m.role === "user").map(m => m.content));
+  let documentScope = retrieveOptions.documentScope ?? await resolveDocumentScope(
+    scopeText,
     retrieveOptions.collection ?? retrievalConfig.collection,
     retrieveOptions.spaceId,
   );
+  // A document carried over from an earlier question is a preference, not a limit. Not
+  // when this question asks for a revision of it: another revision is a wrong answer.
+  const inheritedScope = retrieveOptions.documentScope === undefined && scopeText !== question
+    && scopeText.endsWith(`\n${question}`) && documentScope.status === "resolved";
   retrieveOptions.documentScope = documentScope;
   const rerankBackend = rerankConfig.enabled ? rerankConfig.backend : "off";
   // Local reranking: search top 20 -> blend -> top 10 (unless the caller asked for a k).
@@ -124,6 +129,14 @@ export async function retrieveForQuestion(
     : retrieveOptions.topK ?? retrievalConfig.topK;
   if (rerankBackend === "local") retrieveOptions.topK = Math.max(rerankConfig.candidateLimit, finalTopK);
   signal?.throwIfAborted();
+  const search = async (text: string, extra: Partial<RetrieveOptions> = {}): Promise<RetrievedChunk[]> => {
+    const found = await retrieve(text, { ...retrieveOptions, ...extra });
+    if (found.length > 0 || !inheritedScope) return found;
+    signal?.throwIfAborted();
+    documentScope = { status: "unrestricted", references: [] };
+    retrieveOptions.documentScope = documentScope;
+    return retrieve(text, { ...retrieveOptions, ...extra });
+  };
   let chunks: RetrievedChunk[];
   let searchQuestion: string | undefined;
   if (documentScope.documentIds?.length === 0) {
@@ -133,7 +146,7 @@ export async function retrieveForQuestion(
       "type":"step",
       "step": "search"
     });
-    chunks = await retrieve(question, retrieveOptions);
+    chunks = await search(question);
   } else {
     // A follow-up: search with its standalone form, gated like any first question. If
     // rewriting is off or fails, fall back to previous + current question with the
@@ -153,8 +166,8 @@ export async function retrieveForQuestion(
       "step": "search"
     });
     chunks = searchQuestion
-      ? await retrieve(searchQuestion, retrieveOptions)
-      : await retrieve(question, { ...retrieveOptions, previousQuestion });
+      ? await search(searchQuestion)
+      : await search(question, { previousQuestion });
   }
   signal?.throwIfAborted();
   if (rerankBackend !== "off" && chunks.length > 0) {
