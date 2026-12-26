@@ -12,7 +12,8 @@ import { HOSTED, type Hosted } from "./hosted.js";
 export interface AuthUser {
   id: string;
   email: string | null;
-  /** The caller's Firebase ID token, forwarded to the answer proxy (see llm.ts). */
+  /** The caller's Firebase ID token, forwarded to the answer proxy (see llm.ts). Not enumerable
+   * (see requireAuth), so printing or copying the user leaves it out. */
   accessToken: string;
 }
 
@@ -105,7 +106,8 @@ export function requireAuth(verify: TokenVerifier, onUser?: (user: AuthUser) => 
     const accessToken = match[1];
     verify(accessToken)
       .then(async (identity) => {
-        const user: AuthUser = { ...identity, accessToken };
+        // Anything that prints this request's context (an error, a crash dump) must not print the token.
+        const user = Object.defineProperty({ ...identity }, "accessToken", { value: accessToken }) as AuthUser;
         if (onUser) await onUser(user);
         res.locals.user = user;
         runAs(user, () => next());

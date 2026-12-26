@@ -2,6 +2,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import express from "express";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
+import { inspect } from "node:util";
 import { createLocalJWKSet } from "jose";
 import {
   authConfigFromEnv,
@@ -108,5 +109,14 @@ describe("requireAuth", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ local: sub, als: sub });
     expect(seen.at(-1)).toMatchObject({ id: sub, accessToken: token });
+  });
+  test("printing or copying the user never shows the token", async () => {
+    const token = await signer.sign({ sub: "someone" });
+    await fetch(`${base}/me`, { headers: { authorization: `Bearer ${token}` } });
+    const user = seen.at(-1)!;
+    expect(user.accessToken).toBe(token);
+    for (const text of [inspect({ context: { user } }, { depth: null }), JSON.stringify(user), JSON.stringify({ ...user })]) {
+      expect(text).not.toContain(token);
+    }
   });
 });
