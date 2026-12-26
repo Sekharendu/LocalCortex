@@ -498,3 +498,12 @@ Readability pass (2026-12-20): the docs copy agentskills.io's type exactly, meas
 **Alternatives:**
 - **Move the list into Postgres.** Not done now: it is a larger change that needs a data migration.
 - **Rebuild from Qdrant automatically.** Rejected: another checkout can share the collection, so a person should start it.
+
+## 2026-12-26 — Word files are converted in a separate, limited worker
+
+**Decision:** Word files are unpacked and converted in a worker thread with limits on unpacked size, memory and time, one file at a time. A file over a limit is refused with a 422.
+
+**Why:** A small crafted file could use all of the API's memory. A size limit alone was not enough: 15 MB of Word XML used up to 2.5 GB during conversion.
+
+**Alternatives:**
+- **Only limit the unpacked size.** Rejected: a limit low enough to be safe would refuse normal long documents.

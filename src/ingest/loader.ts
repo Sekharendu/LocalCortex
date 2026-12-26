@@ -2,9 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { TextItem } from "pdfjs-dist/types/src/display/api.js";
-import mammoth from "mammoth";
 import { Document } from "@langchain/core/documents";
 import { DocumentReadError, UnsupportedFileTypeError } from "../errors.js";
+import { docxToHtml } from "./docx.js";
 import type { LoadResult, LoadedDocument, LoadedMetadata } from "../types.js";
 
 // Run pdfjs on the main thread (no real worker needed in Node); the legacy build is Node-compatible.
@@ -97,14 +97,8 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
   }
 
   if (ext === ".docx") {
-    try {
-      const result = await mammoth.convertToHtml({ path: filePath });
-      const text = htmlToMarkdown(result.value);
-      const documents = [makeDoc(text, { source })];
-      return { text, documents, source };
-    } catch (e) {
-      throw new DocumentReadError("The Word file could not be read. It may be damaged or password-protected.", { cause: e });
-    }
+    const text = htmlToMarkdown(await docxToHtml(filePath));
+    return { text, documents: [makeDoc(text, { source })], source };
   }
 
   if (ext === ".pdf") {
