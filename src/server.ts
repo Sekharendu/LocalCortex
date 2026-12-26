@@ -1,11 +1,12 @@
 import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import { randomUUID } from "node:crypto";
 import multer, { MulterError } from "multer";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { extname } from "node:path";
 import { unlink } from "node:fs/promises";
 import { answerQuestion, answerQuestionStream } from "./rag.js";
 import { ingestDocument } from "./ingest/pipeline.js";
+import { MAX_INGEST_BYTES, removeOldUploads, UPLOAD_DIR } from "./uploads.js";
 import { isSupportedFile, SUPPORTED_EXTENSIONS } from "./ingest/loader.js";
 import { UnsupportedFileTypeError } from "./errors.js";
 import {
@@ -66,7 +67,6 @@ import { ensureUser, firstUserId } from "./userStore.js";
 const PORT = Number(process.env.PORT ?? 3000);
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
 const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
-const MAX_INGEST_BYTES = Number(process.env.MAX_INGEST_BYTES ?? 50 * 1024 * 1024); // 50 MB (50 * 1024 * 1024 bytes)
 
 const app: Express = express();
 const DEFAULT_COLLECTION = retrievalConfig.collection;
@@ -76,10 +76,11 @@ const authConfig = authConfigFromEnv();
 
 app.use(express.json());
 
-// ----- multer: write uploads to OS temp dir; auto-cleaned in the /ingest finally block
+// ----- multer: write uploads to the app's temp folder; auto-cleaned in the /ingest finally block
+mkdirSync(UPLOAD_DIR, { recursive: true });
 const upload = multer({
   storage: multer.diskStorage({
-    destination: tmpdir(),
+    destination: UPLOAD_DIR,
     // The user's own name isn't used on disk: it can repeat, be too long, or hold odd characters.
     filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname).toLowerCase()}`),
   }),
@@ -899,13 +900,21 @@ async function assignPreSpaceData(): Promise<void> {
   console.log(`[spaces] moved ${unscopedRecords} file(s) and ${moved} chunk(s) from before Spaces into "${general.name}"`);
 }
 
+/** Upkeep that must not stop the API from starting. */
+async function startupChecks(): Promise<void> {
+  const failed = (what: string) => (e: unknown) => console.error(`[startup] ${what} failed:`, e instanceof Error ? e.message : String(e));
+  await removeOldUploads().catch(failed("removing old uploads"));
+}
+
 app.listen(PORT, () => {
   // eslint-disable-next-line no-console
   console.log(`local-rag API listening on http://localhost:${PORT}${authConfig ? " (login on)" : ""}`);
-  assignPreSpaceData().catch((e) => {
-    // eslint-disable-next-line no-console
-    console.error("[spaces] could not assign files from before Spaces (retried on next start):", e);
-  });
+  void assignPreSpaceData()
+    .catch((e) => {
+      // eslint-disable-next-line no-console
+      console.error("[spaces] could not assign files from before Spaces (retried on next start):", e);
+    })
+    .then(startupChecks);
 });
 
 export { app };
