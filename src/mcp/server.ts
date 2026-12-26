@@ -70,7 +70,7 @@ export function createMcpServer(options: McpOptions = {}): McpServer {
   }, (args, ctx) => result(() => request("search", post(args), ctx.mcpReq.signal)));
 
   server.registerTool("localcortex_ask", {
-    description: "Ask LocalCortex's configured local LLM to answer a question from indexed documents. Returns an answer, retrieved chunks and citations. This can take minutes on a CPU. Does not create or save a conversation.",
+    description: "Ask LocalCortex to answer a question from indexed documents. The answer model runs on Cloudflare: the question and the matching passages are sent there. Returns an answer, retrieved chunks and citations. Searching runs on this computer and can take a while on a CPU. Does not create or save a conversation.",
     inputSchema: z.object(questionSchema), annotations: readOnly,
   }, (args, ctx) => result(() => request("query", post({ ...args, stream: false }), ctx.mcpReq.signal)));
 
