@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { DocumentReadError } from "../errors.js";
 import { removeFailedIngest } from "./cleanup.js";
 import { loadDocument } from "./loader.js";
 import {
@@ -20,7 +21,8 @@ import { ingestConfig } from "../config.js";
 import type { Chunk } from "../types.js";
 
 const DEFAULT_COLLECTION = process.env.QDRANT_COLLECTION ?? "rag";
-const NO_TEXT_MESSAGE = "No readable text found in this file. Scanned PDFs need text recognition (OCR) first.";
+const NO_TEXT_PDF_MESSAGE = "No readable text found in this file. Scanned PDFs need text recognition (OCR) first.";
+const NO_TEXT_MESSAGE = "There is no text in this file.";
 const DEFAULT_MAX_SIZE = 500;
 const DEFAULT_SIZE = 500;
 const DEFAULT_OVERLAP_PERCENT = 15;
@@ -55,8 +57,8 @@ export type IngestResult =
       documentId: string;
       error: string;
       stage: "load" | "chunk" | "embed" | "upsert" | "persist";
-      /** The file was read fine but holds no text: the user's file, not a server fault. */
-      noText?: true;
+      /** The file itself is the problem (damaged, protected, too big, no text), not the server. */
+      badFile?: true;
     };
 
 function log(msg: string): void {
@@ -102,6 +104,7 @@ export async function ingestDocument(
       documentId,
       error: e instanceof Error ? e.message : String(e),
       stage: "load",
+      ...(e instanceof DocumentReadError ? { badFile: true as const } : {}),
     };
   }
   log(
@@ -165,8 +168,10 @@ export async function ingestDocument(
     };
   }
   log(`created ${chunks.length} chunks`);
-  if (chunks.length === 0) {
-    return { success: false, documentId, stage: "chunk", noText: true, error: NO_TEXT_MESSAGE };
+  // Only "#" marks, dashes or page numbers' dots leave nothing to search for either.
+  if (chunks.length === 0 || !/[\p{L}\p{N}]/u.test(fullText)) {
+    const error = path.extname(sourceName).toLowerCase() === ".pdf" ? NO_TEXT_PDF_MESSAGE : NO_TEXT_MESSAGE;
+    return { success: false, documentId, stage: "chunk", badFile: true, error };
   }
 
   // Stage 3: embed (dense via Ollama; sparse is pure/local -- no network call)

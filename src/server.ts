@@ -214,7 +214,7 @@ async function ingestInto(spaceId: string, req: Request, res: Response): Promise
       originalName: req.file.originalname.replace(/[\x00-\x1f\x7f]/g, "").normalize("NFC"),
       spaceId,
     });
-    if (!result.success && result.noText) {
+    if (!result.success && result.badFile) {
       res.status(422).json({ error: result.error });
       return;
     }

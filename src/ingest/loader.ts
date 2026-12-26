@@ -32,6 +32,75 @@ function makeDoc(pageContent: string, metadata: LoadedMetadata): LoadedDocument 
   return new Document<LoadedMetadata>({ pageContent, metadata });
 }
 
+/** Share of characters that no text file has (control characters other than tab, line and page breaks, ESC). */
+const MAX_CONTROL_SHARE = 0.05;
+
+/** UTF-16 without a byte order mark: in mostly Latin text, every second byte is 0. */
+function guessUtf16(buf: Buffer): "utf-16le" | "utf-16be" | null {
+  const sample = buf.subarray(0, 4096);
+  const zeros = [0, 0];
+  for (let i = 0; i < sample.length; i++) if (sample[i] === 0) zeros[i % 2]++;
+  const half = sample.length / 2;
+  if (zeros[1] > half * 0.4 && zeros[0] < half * 0.05) return "utf-16le";
+  if (zeros[0] > half * 0.4 && zeros[1] < half * 0.05) return "utf-16be";
+  return null;
+}
+
+function decodeBytes(buf: Buffer): string {
+  if (buf[0] === 0xff && buf[1] === 0xfe) return new TextDecoder("utf-16le").decode(buf);
+  if (buf[0] === 0xfe && buf[1] === 0xff) return new TextDecoder("utf-16be").decode(buf);
+  const utf16 = guessUtf16(buf);
+  if (utf16) return new TextDecoder(utf16).decode(buf);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buf);
+  } catch {
+    // Not UTF-8: older Windows files. Every byte is valid here, so the check below decides if it's text.
+    return new TextDecoder("windows-1252").decode(buf);
+  }
+}
+
+/** The text of a .txt/.md file in the encodings people really have, or an error if it isn't text. */
+function decodeText(buf: Buffer): string {
+  const text = decodeBytes(buf);
+  // eslint-disable-next-line no-control-regex
+  const control = text.match(/[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f]/g)?.length ?? 0;
+  const start = buf.toString("latin1", 0, 5);
+  if (control > text.length * MAX_CONTROL_SHARE || start === "%PDF-" || start.startsWith("PK\x03\x04")) {
+    throw new DocumentReadError("This doesn't look like a text file. If it was renamed, upload it with its original type.");
+  }
+  return text.replaceAll("\0", "");
+}
+
+/**
+ * Puts each table row on its own line, cells separated by " | ". Inside a cell, line and
+ * paragraph breaks become spaces, so a price stays next to its plan.
+ */
+function flattenTables(html: string): string {
+  let depth = 0; // cells we're inside; a table can sit in another table's cell
+  let firstCell = true;
+  return html.replace(/<(\/?)([a-z][a-z0-9]*)[^>]*>/gi, (tag, slash: string, tagName: string) => {
+    const name = tagName.toLowerCase();
+    const closing = slash === "/";
+    if (name === "td" || name === "th") {
+      if (closing) {
+        depth = Math.max(0, depth - 1);
+        return " ";
+      }
+      depth++;
+      if (depth > 1) return " ";
+      const separator = firstCell ? "" : " | ";
+      firstCell = false;
+      return separator;
+    }
+    if (depth > 0) return /^(p|br|h[1-6]|li|ul|ol|tr|table)$/.test(name) ? " " : "";
+    if (name === "tr") {
+      firstCell = true;
+      return closing ? "\n" : "";
+    }
+    return name === "table" ? "\n" : tag;
+  });
+}
+
 function decodeEntities(s: string): string {
   return s
     .replace(/&lt;/g, "<")
@@ -52,7 +121,7 @@ function decodeEntities(s: string): string {
  */
 export function htmlToMarkdown(html: string): string {
   return decodeEntities(
-    html
+    flattenTables(html)
       .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level: string, body: string) => {
         const text = body.replace(/<[^>]+>/g, "").trim();
         return `\n${"#".repeat(Number(level))} ${text}\n`;
@@ -60,10 +129,10 @@ export function htmlToMarkdown(html: string): string {
       .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_m, body: string) => `\n- ${body.replace(/<[^>]+>/g, "").trim()}`)
       .replace(/<\/p>/gi, "\n")
       .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/t[dh]>/gi, " ")
-      .replace(/<\/tr>/gi, "\n")
       .replace(/<[^>]+>/g, ""),
   )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n +/g, "\n")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -78,7 +147,7 @@ export function isSupportedFile(name: string): boolean {
 
 /**
  * Reads a raw file and returns its clean extracted text plus LangChain-compatible
- * per-page documents. Supports: .txt, .md (UTF-8), .pdf (pdfjs-dist, one document
+ * per-page documents. Supports: .txt, .md (UTF-8, UTF-16, Windows-1252), .pdf (pdfjs-dist, one document
  * per page), .docx (mammoth). No chunking or embedding happens here --
  * raw file in, clean text out.
  */
@@ -88,10 +157,11 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
 
   if (ext === ".txt" || ext === ".md") {
     try {
-      const text = await fs.readFile(filePath, "utf8");
+      const text = decodeText(await fs.readFile(filePath));
       const documents = [makeDoc(text, { source })];
       return { text, documents, source };
     } catch (e) {
+      if (e instanceof DocumentReadError) throw e;
       throw new DocumentReadError("The text file could not be read.", { cause: e });
     }
   }
@@ -102,10 +172,11 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
   }
 
   if (ext === ".pdf") {
+    let loadingTask: ReturnType<typeof getDocument> | undefined;
     try {
       const buf = await fs.readFile(filePath);
       const data = new Uint8Array(buf);
-      const loadingTask = getDocument({ data, useSystemFonts: true });
+      loadingTask = getDocument({ data, useSystemFonts: true });
       const doc = await loadingTask.promise;
       const pages = doc.numPages;
       const documents: LoadedDocument[] = [];
@@ -117,11 +188,13 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
         pageTexts.push(pageText);
         documents.push(makeDoc(pageText, { source, page: i }));
       }
-      await loadingTask.destroy();
       const text = pageTexts.join("\n");
       return { text, pages, documents, source };
     } catch (e) {
       throw new DocumentReadError("The PDF could not be read. It may be damaged or password-protected.", { cause: e });
+    } finally {
+      // Also after an error: the reader keeps the whole file in memory until it's closed.
+      await loadingTask?.destroy().catch(() => {});
     }
   }
 

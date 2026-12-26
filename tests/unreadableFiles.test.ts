@@ -21,14 +21,18 @@ async function ingest(name: string, content: string) {
 }
 
 describe("files with nothing to index", () => {
-  test.each([["empty.txt", ""], ["blank.md", " \n\n\t \n"]])("%s fails with a message about the file", async (name, content) => {
-    const result = await ingest(name, content);
-    expect(result).toMatchObject({ success: false, noText: true, error: expect.stringContaining("No readable text") });
-  });
+  test.each([["empty.txt", ""], ["blank.md", " \n\n\t \n"], ["marks.md", "#\n\n##\n\n---\n"]])(
+    "%s fails with a message about the file, without scanning advice",
+    async (name, content) => {
+      const result = await ingest(name, content);
+      expect(result).toMatchObject({ success: false, badFile: true, error: expect.stringContaining("no text") });
+      if (!result.success) expect(result.error).not.toContain("OCR");
+    },
+  );
 
   test.each(["broken.pdf", "broken.docx"])("%s fails without showing where it was stored", async (name) => {
     const result = await ingest(name, "not really this kind of file");
-    expect(result).toMatchObject({ success: false, stage: "load" });
+    expect(result).toMatchObject({ success: false, stage: "load", badFile: true });
     if (!result.success) expect(result.error).not.toContain(path.basename(dir));
   });
 });
