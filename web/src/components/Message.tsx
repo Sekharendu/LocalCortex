@@ -13,7 +13,19 @@ const Answer = memo(function Answer({ text }: { text: string }) {
     <div className="markdown">
       <Markdown
         remarkPlugins={[remarkGfm]}
-        components={{ a: ({ node: _, ...props }) => <a {...props} target="_blank" rel="noreferrer" /> }}
+        components={{
+          a: ({ node: _, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+          // An image is shown as a link, never loaded: a document could make the model write one
+          // whose address carries what it read to someone else's server.
+          img: ({ src, alt }) =>
+            typeof src === "string" && src ? (
+              <a href={src} target="_blank" rel="noreferrer">
+                {alt || "image"}
+              </a>
+            ) : (
+              <>{alt}</>
+            ),
+        }}
       >
         {text}
       </Markdown>
