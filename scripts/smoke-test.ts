@@ -32,6 +32,7 @@ function assert(cond: boolean, step: string, msg: string): void {
 
 interface HealthResponse {
   ollama: boolean;
+  embeddingModel: boolean;
   qdrant: boolean;
 }
 
@@ -86,13 +87,13 @@ async function main(): Promise<void> {
     health = body;
   }
   assert(
-    health.ollama === true && health.qdrant === true,
+    health.ollama === true && health.embeddingModel === true && health.qdrant === true,
     "1",
-    `/health reports ollama=${health.ollama}, qdrant=${health.qdrant}.\n` +
+    `/health reports ollama=${health.ollama}, embeddingModel=${health.embeddingModel}, qdrant=${health.qdrant}.\n` +
       `  Bring up the stack: docker compose up -d\n` +
-      `  Then pull models: docker exec -it local-rag-ollama ollama pull nomic-embed-text llama3`,
+      `  Then pull models: docker exec -it local-rag-ollama ollama pull nomic-embed-text`,
   );
-  console.log(`  ✓ ollama=true qdrant=true`);
+  console.log(`  ✓ ollama=true embeddingModel=true qdrant=true`);
 
   // --- Step 2: ingest sample.txt
   console.log("\nStep 2: POST /ingest data/sample.txt ...");

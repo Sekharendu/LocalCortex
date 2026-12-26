@@ -41,9 +41,10 @@ import {
   touchSpace,
   type Space,
 } from "./spaceStore.js";
-import { retrievalConfig } from "./config.js";
+import { embedConfig, retrievalConfig } from "./config.js";
 import { postgresReachable } from "./db.js";
 import { lockChat } from "./chatLock.js";
+import { hasModel } from "./retrieval/ollamaModels.js";
 import { badUpload, errorResponse, errorText } from "./httpErrors.js";
 import {
   appendMessage,
@@ -107,6 +108,16 @@ const receiveFile = (req: Request, res: Response, next: NextFunction): void => {
   upload.single("file")(req, res, (err?: unknown) => (err ? next(badUpload(err)) : next()));
 };
 
+/** What Ollama has installed (its /api/tags reply), or null when it can't be reached. */
+async function ollamaTags(): Promise<unknown> {
+  try {
+    const res = await fetch(`${OLLAMA_URL}/api/tags`, { signal: AbortSignal.timeout(2000) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * description: Pings a URL with a strict timeout to verify service availability.
  * Utilizes an AbortController to kill hanging network requests.
@@ -126,14 +137,16 @@ async function probe(url: string, timeoutMs = 2000): Promise<boolean> {
 
 // ----- GET /health -------------------------------------------------------------
 app.get("/health", async (_req, res) => {
-  const [ollamaUp, qdrantUp, postgresUp] = await Promise.all([
-    probe(`${OLLAMA_URL}/api/tags`),
+  const [tags, qdrantUp, postgresUp] = await Promise.all([
+    ollamaTags(),
     probe(`${QDRANT_URL}/readyz`),
     postgresReachable(),
   ]);
 
   res.json({
-    ollama: ollamaUp,
+    ollama: tags !== null,
+    // Without this model nothing can be uploaded or searched, even with Ollama running.
+    embeddingModel: hasModel(tags, embedConfig.model),
     qdrant: qdrantUp,
     postgres: postgresUp,
   });

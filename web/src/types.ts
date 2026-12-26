@@ -37,6 +37,8 @@ export interface Conversation extends ConversationSummary {
 
 export interface Health {
   ollama: boolean;
+  /** Whether the model that uploads and searches need is installed in Ollama. */
+  embeddingModel: boolean;
   qdrant: boolean;
   postgres: boolean;
 }

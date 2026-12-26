@@ -106,9 +106,10 @@ function HealthStatus({ compact = false }: { compact?: boolean }) {
   if (health === null) return null;
   const unreachable = health === "unreachable";
   const down = unreachable ? ["API"] : SERVICES.filter((s) => !health[s.key]).map((s) => s.name);
-  const ok = down.length === 0;
+  const noModel = !unreachable && health.ollama && !health.embeddingModel;
+  const ok = down.length === 0 && !noModel;
   const level = ok ? "ok" : unreachable || down.length === 3 ? "error" : "down";
-  const label = ok ? "All services running" : `${down.join(", ")} unreachable`;
+  const label = ok ? "All services running" : down.length ? `${down.join(", ")} unreachable` : "Search model missing";
 
   function toggle() {
     if (buttonRef.current) setPos(besideSidebar(buttonRef.current, "bottom"));
@@ -150,6 +151,12 @@ function HealthStatus({ compact = false }: { compact?: boolean }) {
                 </li>
               ))}
             </ul>
+          )}
+          {noModel && (
+            <p className="health-menu-note">
+              The search model isn't installed, so uploads and answers won't work. Run{" "}
+              <code>docker exec local-rag-ollama ollama pull nomic-embed-text</code>
+            </p>
           )}
           <div className="menu-sep" role="separator" />
           <button type="button" className="menu-item" onClick={() => void check()} disabled={checking} autoFocus>

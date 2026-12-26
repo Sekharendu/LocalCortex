@@ -158,7 +158,7 @@ Everything the UI does goes through a JSON API at `localhost:3000` in developmen
 
 | Method | Path | What it does |
 |---|---|---|
-| `GET` | `/health` | Whether Ollama, Qdrant and Postgres are reachable |
+| `GET` | `/health` | Whether Ollama, Qdrant and Postgres are reachable, and whether the search model is installed |
 | `GET` | `/auth/config` | Whether sign-in is on, and its public settings |
 | `GET` `POST` | `/spaces` | List Spaces, or create one |
 | `GET` `PATCH` `DELETE` | `/spaces/:id` | Read, rename or delete a Space with its files and chats |
