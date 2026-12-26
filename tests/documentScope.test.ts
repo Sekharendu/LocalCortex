@@ -24,7 +24,10 @@ describe("literal document identity", () => {
  });
  test("missing and duplicate identity fail closed without a latest-version default", () => {
   expect(resolveFromHeaders('paper "Missing"?', [header("a")]).status).toBe("missing");
-  expect(resolveFromHeaders('document "AsterLab Retention Bulletin"?', [header("a"), header("b")]).documentIds).toEqual([]);
+  expect(resolveFromHeaders('document "AsterLab Retention Bulletin"?', [header("a"), header("b", "AsterLab Retention Bulletin\nEffective 2026-02-01")]).documentIds).toEqual([]);
+ });
+ test("copies with the same identity and no conflicting version resolve to all of them", () => {
+  expect(resolveFromHeaders('document "AsterLab Retention Bulletin"?', [header("a"), header("b")]).documentIds).toEqual(["a", "b"]);
  });
  test("attached versions and effective dates select one identity; missing/conflicting fail closed", () => {
   const rows=[header("a", "AsterLab Retention Bulletin\nVersion 1\nEffective 2026-01-01"), header("b", "AsterLab Retention Bulletin\nVersion 2\nEffective 2026-02-01")];
@@ -72,8 +75,9 @@ describe("literal document identity", () => {
   expect(resolveFromHeaders(`In ${source}, what is the retention?`,[notes]).documentIds).toEqual(["notes"]);
   expect(resolveFromHeaders(`file "${source}" version 1: how long?`,[notes]).documentIds).toEqual([]);
   expect(resolveFromHeaders(`file "${source}" effective 2026-01-01: how long?`,[notes]).documentIds).toEqual([]);
-  expect(resolveFromHeaders(`In ${source}, what is the retention?`,[notes,{...notes,documentId:"duplicate"}]).status).toBe("ambiguous");
-  expect(resolveFromHeaders("In unknown.txt, how long?",[notes]).status).toBe("missing");
+  expect(resolveFromHeaders(`In ${source}, what is the retention?`,[notes,{...notes,documentId:"duplicate"}]).documentIds).toEqual(["notes","duplicate"]);
+  expect(resolveFromHeaders("In unknown.txt, how long?",[notes]).status).toBe("unrestricted");
+  expect(resolveFromHeaders('In "unknown.txt", how long?',[notes]).status).toBe("missing");
   expect(resolveFromHeaders('file "notes-v1.txt": how long?',[{...notes,source:"notes-v1.txt"}]).documentIds).toEqual([]);
  });
  test("a conflicting requested revision survives subsequent referring user turns", () => {

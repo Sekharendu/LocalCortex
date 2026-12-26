@@ -20,16 +20,43 @@ export function normalizeIdentity(value: string): string {
  * A version/date is identity only when attached to such an explicit reference.
  * Generic model versions and ordinary topic questions are not document selectors. */
 export function explicitReferences(question: string): string[] {
+  const { quoted, guessed } = documentReferences(question);
+  return [...quoted, ...guessed];
+}
+
+/** Quoted names are what the user says a document is called: one that isn't there is
+ * reported as missing. Unquoted ones are guesses ("the Vacation Policy" may be a section
+ * of a handbook, "config.txt" a file a document talks about) and only count when they
+ * match a real document. */
+function documentReferences(question: string): { quoted: string[]; guessed: string[] } {
   const refs: string[] = [];
   for (const m of question.matchAll(/\b(?:paper|document|report|bulletin|title|file)(?:\s+(?:called|named|titled))?\s+["“]([\s\S]+?)["”](?=$|[\s:;,?.)])/gi)) refs.push(m[1]!);
   for (const m of question.matchAll(/["“]([^"”]+\.(?:pdf|docx|md|txt))["”]/gi)) refs.push(m[1]!);
+  const quoted = [...new Set(refs)];
   for (const m of question.matchAll(/(?:^|[\s"“'(])([^\s"”'()<>]+\.(?:pdf|docx|md|txt))\b/gi)) {
     if (!refs.some(ref => ref.endsWith(m[1]!))) refs.push(m[1]!);
   }
   if (!refs.length) {
     for (const m of question.matchAll(/\b(?:in|from|regarding|using|about|the)\s+((?:[A-Z][\p{L}\p{N}'’-]*\s+){1,8}(?:Bulletin|Handbook|Policy|Report|Document|Paper|Manual))(?!\p{L})/gu)) refs.push(m[1]!);
   }
-  return [...new Set(refs)];
+  return { quoted, guessed: [...new Set(refs)].filter(ref => !quoted.includes(ref)) };
+}
+
+const fileName = (source: string) => source.split(/[\\/]/).pop() ?? source;
+
+/** Unquoted file names with spaces ("my notes.txt"), which the grammar above only sees
+ * the last word of. Longest first, so "my notes.txt" wins over an existing "notes.txt". */
+function spacedFileNames(question: string, headers: ChunkPayload[]): string[] {
+  const found: string[] = [];
+  const names = [...new Set(headers.map(h => fileName(h.source)))].filter(name => /\s/.test(name) && /\.(?:pdf|docx|md|txt)$/i.test(name));
+  let rest = question;
+  for (const name of names.sort((a, b) => b.length - a.length)) {
+    const at = rest.toLowerCase().indexOf(name.toLowerCase());
+    if (at < 0 || /[\p{L}\p{N}]/u.test(rest[at - 1] ?? "") || /[\p{L}\p{N}]/u.test(rest[at + name.length] ?? "")) continue;
+    found.push(rest.slice(at, at + name.length));
+    rest = rest.slice(0, at) + " ".repeat(name.length) + rest.slice(at + name.length);
+  }
+  return found;
 }
 
 /** Choose original user text before any LLM rewrite. A standalone question ends
@@ -43,13 +70,15 @@ export function scopeQuestion(question: string, earlierUserQuestions: string[] =
   for (let i = earlierUserQuestions.length - 1; i >= 0; i--) {
     const previous = earlierUserQuestions[i]!;
     const references = explicitReferences(previous);
+    const { guessed } = documentReferences(previous);
     if (references.length) {
       if (!pendingQualifiers.length) return `${previous}\n${question}`;
       // Preserve inherited constraints. A changed revision/date conflicts and fails
       // closed; the user can explicitly name the new identity to replace it.
       return references.map(ref => {
         const tokens = [...referenceVersions(previous, ref), ...pendingQualifiers];
-        return `document "${ref}" ${tokens.map(t => t.replace("version:", "version ").replace("date:", "effective ")).join(" ")}:`;
+        // A guess stays a guess: quoting it would report a file that never existed as missing.
+        return `${guessed.includes(ref) ? `in ${ref}` : `document "${ref}"`} ${tokens.map(t => t.replace("version:", "version ").replace("date:", "effective ")).join(" ")}:`;
       }).join("\n");
     }
     if (!needsRewrite(previous)) break;
@@ -100,7 +129,7 @@ function titleStart(lines: string[]): number {
 }
 
 function candidateVersions(header: ChunkPayload, titleEnd: number | undefined): string[] | undefined {
-  const source = header.source.split(/[\\/]/).pop() ?? header.source;
+  const source = fileName(header.source);
   const lines = header.text.trimStart().split(/\r?\n/);
   const start = titleStart(lines);
   // Filename aliases do not tell us how many lines the actual title occupies.
@@ -126,38 +155,60 @@ function candidateVersions(header: ChunkPayload, titleEnd: number | undefined): 
 }
 
 export function resolveFromHeaders(question: string, headers: ChunkPayload[]): DocumentScope {
-  const references = explicitReferences(question);
-  if (!references.length) return { status: "unrestricted", references };
-  const attachedVersions = references.flatMap(ref => referenceVersions(question, ref));
-  const versions = [...new Set(attachedVersions)];
-  if (versions.filter(v => v.startsWith("version:")).length > 1 || versions.filter(v => v.startsWith("date:")).length > 1)
-    return { status: "ambiguous", references, documentIds: [] };
+  const { quoted, guessed } = documentReferences(question);
+  if (!quoted.length && !guessed.length) return { status: "unrestricted", references: [] };
+  const spaced = spacedFileNames(question, headers).filter(name => !quoted.some(ref => ref.includes(name)));
+  const wanted = [
+    ...quoted.map(reference => ({ reference, matches: identityMatches(reference, headers) })),
+    // An unquoted name that matches no document is dropped, not reported as missing.
+    ...[...spaced, ...guessed.filter(ref => !spaced.some(name => name.endsWith(ref)))]
+      .map(reference => ({ reference, matches: identityMatches(reference, headers) }))
+      .filter(({ matches }) => matches.length > 0),
+  ];
+  if (!wanted.length) return { status: "unrestricted", references: [] };
+  const references = wanted.map(w => w.reference);
+  const versions = [...new Set(references.flatMap(ref => referenceVersions(question, ref)))];
+  if (conflicting(versions)) return { status: "ambiguous", references, documentIds: [] };
   const ids: string[] = [];
-  for (const reference of references) {
-    const filename = /\.(pdf|docx|md|txt)$/i.test(reference);
-    const needle = normalizeIdentity(reference);
-    const candidates = headers.filter(header => {
-      const source = header.source.split(/[\\/]/).pop() ?? header.source;
-      const sourceMatch = normalizeIdentity(source) === needle;
-      // Only the title/header prefix, never body evidence or annotation IDs. Wrapped
-      // title lines and Unicode punctuation normalize identically to user text.
-      const titleEnd = leadingTitleEnd(header.text.slice(0, 1600), needle);
-      const titleMatch = titleEnd !== undefined;
-      if (!(filename ? sourceMatch : sourceMatch || titleMatch)) return false;
+  for (const { matches } of wanted) {
+    const candidates = matches.filter(({ byFileName, present }) => {
       // An exact unversioned filename is already a complete identity, including
       // plain notes without a title. Revision selection still needs metadata checks.
-      if (filename && sourceMatch && versions.length === 0) return true;
-      const present = candidateVersions(header, titleEnd);
-      if (present === undefined) return false;
-      if (present.filter(v => v.startsWith("version:")).length > 1 || present.filter(v => v.startsWith("date:")).length > 1) return false;
-      return versions.every(v => present.includes(v));
+      if (byFileName && versions.length === 0) return true;
+      return present !== undefined && !conflicting(present) && versions.every(v => present.includes(v));
     });
-    const unique = [...new Set(candidates.map(h => h.documentId))];
-    if (unique.length !== 1) return { status: unique.length ? "ambiguous" : "missing", references, documentIds: [] };
-    ids.push(unique[0]!);
+    if (!candidates.length) return { status: "missing", references, documentIds: [] };
+    // Several uploads of one document are all searched; only a different version or
+    // date makes them different documents.
+    if (new Set(candidates.map(c => [...(c.present ?? [])].sort().join())).size > 1) return { status: "ambiguous", references, documentIds: [] };
+    ids.push(...candidates.map(c => c.documentId));
   }
-  // Multiple explicitly requested documents are supported only when each identity is unique.
   return { status: "resolved", references, documentIds: [...new Set(ids)] };
+}
+
+const conflicting = (versions: string[]) =>
+  versions.filter(v => v.startsWith("version:")).length > 1 || versions.filter(v => v.startsWith("date:")).length > 1;
+
+interface IdentityMatch {
+  documentId: string;
+  /** Matched as an exact file name, extension included. */
+  byFileName: boolean;
+  /** Versions and dates the document states; undefined when it has no readable title. */
+  present: string[] | undefined;
+}
+
+/** Documents whose file name or leading title is `reference`, whatever their version. */
+function identityMatches(reference: string, headers: ChunkPayload[]): IdentityMatch[] {
+  const isFileName = /\.(pdf|docx|md|txt)$/i.test(reference);
+  const needle = normalizeIdentity(reference);
+  return headers.flatMap(header => {
+    const sourceMatch = normalizeIdentity(fileName(header.source)) === needle;
+    // Only the title/header prefix, never body evidence or annotation IDs. Wrapped
+    // title lines and Unicode punctuation normalize identically to user text.
+    const titleEnd = leadingTitleEnd(header.text.slice(0, 1600), needle);
+    if (!sourceMatch && (isFileName || titleEnd === undefined)) return [];
+    return [{ documentId: header.documentId, byFileName: isFileName && sourceMatch, present: candidateVersions(header, titleEnd) }];
+  });
 }
 
 export async function resolveDocumentScope(question: string, collection: string, spaceId?: string): Promise<DocumentScope> {

@@ -489,6 +489,18 @@ Readability pass (2026-12-20): the docs copy agentskills.io's type exactly, meas
 - **Stay on the official image.** Rejected: 3.5 GB of the download is for hardware support this setup doesn't turn on.
 - **Publish our own slim image.** Possible later if the community one stops being maintained.
 
+## 2026-12-26 — A guessed file name never blocks a search
+
+**Decision:** The app treats a file name in quotes differently from one it guesses from ordinary words. Only a quoted name can lead to "that file isn't in this Space". A guess that matches nothing searches the whole Space. A file carried over from the previous question is a preference: if nothing in it is relevant, the whole Space is searched.
+
+Copies of the same file (same name, no conflicting version) count as one file. Questions search every copy, and a summary uses the newest. Files with different versions still make the app ask which one is meant.
+
+**Why:** Ordinary questions were answered "not in your documents" because a phrase looked like a file name, because a file had been uploaded twice, or because the previous question was about another file.
+
+**Alternatives:**
+- **Stop guessing file names and accept only quoted ones.** Rejected: people write "in my notes.txt" without quotes, and that should work.
+- **Ask which copy is meant.** Rejected: two copies with the same name look identical to the user.
+
 ## 2026-12-26 — A damaged document list is recovered, never treated as empty
 
 **Decision:** Only a missing `documents.json` means "no documents yet". Every write also saves a `.bak` copy. If the list is empty or unreadable, the app restores the copy and keeps the damaged file next to it. If both are damaged, it returns a 503 that names the repair command, `scripts/reconcile-documents.ts --rebuild`, which rebuilds the list from Qdrant.
