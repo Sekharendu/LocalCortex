@@ -42,16 +42,17 @@ export function UsageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refresh();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    // Twice: after Stop the Worker can settle the cost several seconds late.
     const onAnswer = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void refresh(), 1500);
+      timers.forEach(clearTimeout);
+      timers = [1500, 8000].map((ms) => setTimeout(() => void refresh(), ms));
     };
     window.addEventListener(ANSWER_FINISHED_EVENT, onAnswer);
     const poll = setInterval(() => void refresh(), 5 * 60_000);
     return () => {
       window.removeEventListener(ANSWER_FINISHED_EVENT, onAnswer);
-      clearTimeout(timer);
+      timers.forEach(clearTimeout);
       clearInterval(poll);
     };
   }, [refresh]);
