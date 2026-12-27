@@ -62,6 +62,8 @@ export type IngestResult =
       success: false;
       documentId: string;
       error: string;
+      /** What was thrown, when something was. `error` can hold internal details; the API words its own. */
+      cause?: unknown;
       stage: "load" | "chunk" | "embed" | "upsert" | "persist";
       /** The file itself is the problem (damaged, protected, too big, no text), not the server. */
       badFile?: true;
@@ -109,6 +111,7 @@ export async function ingestDocument(
       success: false,
       documentId,
       error: e instanceof Error ? e.message : String(e),
+      cause: e,
       stage: "load",
       ...(e instanceof DocumentReadError ? { badFile: true as const } : {}),
     };
@@ -165,6 +168,7 @@ export async function ingestDocument(
       success: false,
       documentId,
       error: e instanceof Error ? e.message : String(e),
+      cause: e,
       stage: "chunk",
     };
   }
@@ -190,6 +194,7 @@ export async function ingestDocument(
       success: false,
       documentId,
       error: e instanceof Error ? e.message : String(e),
+      cause: e,
       stage: "embed",
     };
   }
@@ -221,6 +226,7 @@ export async function ingestDocument(
       success: false,
       documentId,
       error: e instanceof Error ? e.message : String(e),
+      cause: e,
       stage: "upsert",
     };
   }
@@ -243,6 +249,7 @@ export async function ingestDocument(
       success: false,
       documentId,
       error: e instanceof Error ? e.message : String(e),
+      cause: e,
       stage: "persist",
     };
   }

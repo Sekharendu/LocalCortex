@@ -45,7 +45,7 @@ import { embedConfig, retrievalConfig } from "./config.js";
 import { postgresReachable } from "./db.js";
 import { lockChat } from "./chatLock.js";
 import { hasModel } from "./retrieval/ollamaModels.js";
-import { badUpload, errorResponse, errorText } from "./httpErrors.js";
+import { badUpload, errorResponse, errorText, reportFailure } from "./httpErrors.js";
 import {
   appendMessage,
   failedTurn,
@@ -234,7 +234,8 @@ async function ingestInto(spaceId: string, req: Request, res: Response): Promise
       return;
     }
     if (!result.success) {
-      res.status(502).json({ error: `Ingest failed at stage '${result.stage}': ${result.error}` });
+      const msg = reportFailure(`[ingest] failed at ${result.stage}`, result.cause ?? result.error);
+      res.status(502).json({ error: `Ingest failed at stage '${result.stage}': ${msg}` });
       return;
     }
     // The Space may have been deleted while this file was being indexed; its delete
@@ -316,7 +317,7 @@ app.post("/query", route(async (req: Request, res: Response) => {
       if (!controller.signal.aborted) res.json({ answer, chunks, citations });
     } catch (e) {
       if (controller.signal.aborted) return;
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = reportFailure("[answer] /query", e);
       res.status(503).json({ error: `Failed to answer question: ${msg}` });
     }
     return;
@@ -339,7 +340,7 @@ app.post("/query", route(async (req: Request, res: Response) => {
     citations = setup.citations;
   } catch (e) {
     if (controller.signal.aborted) return;
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = reportFailure("[answer] /query", e);
     res.status(503).json({ error: `Failed to answer question: ${msg}` });
     return;
   }
@@ -362,16 +363,14 @@ app.post("/query", route(async (req: Request, res: Response) => {
       }
     }
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    if (controller.signal.aborted) return;
+    const msg = reportFailure("[answer] /query", e);
     if (firstToken && !res.headersSent) {
       // unreachable in practice (headers flushed above) but kept as a defensive guard
       res.status(503).json({ error: `Failed to answer question: ${msg}` });
       return;
     }
-    if (!controller.signal.aborted) {
-      console.error(`[answer] /query: generation failed: ${msg}`);
-      res.write(`\n\n[generation error: ${msg}]`);
-    }
+    res.write(`\n\n[generation error: ${msg}]`);
   } finally {
     res.end();
   }
@@ -410,7 +409,7 @@ app.delete("/documents/:id", route(async (req: Request, res: Response) => {
   try {
     record = await deleteDocument(id);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = reportFailure("[documents]", e);
     res.status(500).json({ error: `Document store delete failed: ${msg}` });
     return;
   }
@@ -429,7 +428,7 @@ app.delete("/documents/:id", route(async (req: Request, res: Response) => {
     } catch {
       // best-effort restoration; even if it fails, we surface the original vector error
     }
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = reportFailure("[documents]", e);
     res.status(502).json({ error: `Vector store delete failed; document-store record restored: ${msg}` });
     return;
   }
@@ -646,9 +645,8 @@ async function answerInChat({ res, conversation, content, model, controller, wan
       if (wantsNdjson && !res.writableEnded) res.end();
       return;
     }
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = reportFailure(`[answer] conversation ${conversation.id}`, e);
     await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg }, replaces);
-    console.error(`[answer] conversation ${conversation.id}: ${msg}`);
     if (wantsNdjson) {
       await send({ type: "error", message: `Failed to answer question: ${msg}` });
       res.end();
@@ -687,8 +685,7 @@ async function answerInChat({ res, conversation, content, model, controller, wan
       status = "interrupted";
     } else {
       status = "error";
-      msg = e instanceof Error ? e.message : String(e);
-      console.error(`[answer] conversation ${conversation.id}: ${msg}`);
+      msg = reportFailure(`[answer] conversation ${conversation.id}`, e);
       if (wantsNdjson) await send({ type: "error", message: `Generation failed: ${msg}` });
       else res.write(`\n\n[generation error: ${msg}]`);
     }
@@ -732,7 +729,7 @@ app.get(
       }
       res.set("cache-control", "no-store").json(usage ?? { enabled: false });
     } catch (e) {
-      res.status(502).json({ error: e instanceof Error ? e.message : "usage unavailable" });
+      res.status(502).json({ error: reportFailure("[usage]", e) });
     }
   }),
 );
@@ -749,7 +746,7 @@ app.post(
       if (!sent) return void res.status(404).json({ error: "not available without the LocalCortex proxy" });
       res.json({ ok: true });
     } catch (e) {
-      res.status(502).json({ error: e instanceof Error ? e.message : "couldn't save that" });
+      res.status(502).json({ error: reportFailure("[usage]", e) });
     }
   }),
 );
@@ -858,7 +855,7 @@ app.delete(
       });
     } catch (e) {
       if (!vectorError) throw e;
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = reportFailure("[spaces]", e);
       res.status(502).json({ error: `Vector store delete failed; space kept: ${msg}` });
       return;
     }

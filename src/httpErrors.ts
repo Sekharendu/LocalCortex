@@ -1,7 +1,17 @@
 import { MulterError } from "multer";
 import { SignInUnavailableError } from "./auth.js";
 import { isDatabaseUnavailable } from "./db.js";
-import { DocumentStoreDamagedError, UnsupportedFileTypeError } from "./errors.js";
+import {
+  CollectionError,
+  DocumentCatalogTooLargeError,
+  DocumentReadError,
+  DocumentStoreDamagedError,
+  EmbeddingError,
+  GenerationError,
+  RerankingError,
+  UnsupportedFileTypeError,
+} from "./errors.js";
+import { describeCauses } from "./retrieval/retryRead.js";
 import { MAX_INGEST_BYTES } from "./uploads.js";
 
 /** An upload form that could not be read (cut off, or not a valid form). */
@@ -70,4 +80,40 @@ function badRequest(err: unknown): { status: number; error: string } | null {
  */
 export function errorText(err: unknown): string {
   return err instanceof Error ? (err.stack ?? err.message) : String(err);
+}
+
+/** Generation messages that already say what happened; the web app words them further (friendlyError). */
+const CLEAR_GENERATION_ERROR = /^LocalCortex proxy (returned HTTP|unreachable)|needs a signed-in user|timed out|failed while sending or reading|inference error/;
+
+/** What to tell the user about a known failure, or null when it's unexpected. */
+function knownFailure(err: unknown): string | null {
+  const response = errorResponse(err);
+  if (response) return response.error;
+  if (err instanceof DocumentReadError) return err.message;
+  if (err instanceof EmbeddingError) {
+    return "The local search model (Ollama) isn't working. Check that Ollama is running and has the embedding model, then try again.";
+  }
+  if (err instanceof DocumentCatalogTooLargeError) {
+    return `This Space has more than ${err.limit} files, too many to look one up by name. Ask without naming a file.`;
+  }
+  if (err instanceof CollectionError) return "The file index (Qdrant) isn't working. Check that Qdrant is running, then try again.";
+  if (err instanceof RerankingError) return "The search results couldn't be ranked. Try again.";
+  if (err instanceof GenerationError) {
+    if (err.message.includes("CLOUDFLARE_PROXY_URL")) {
+      return "The answer service isn't set up. Check CLOUDFLARE_PROXY_URL in the server's settings, then restart the API.";
+    }
+    return CLEAR_GENERATION_ERROR.test(err.message) ? err.message : "The answer model's reply couldn't be used. Try again.";
+  }
+  return null;
+}
+
+/**
+ * Logs a failure in full and returns the words for the user. Internal messages name addresses,
+ * file paths and settings, so they only go to the log.
+ * `where` starts the log line, e.g. "[answer] /query".
+ */
+export function reportFailure(where: string, err: unknown): string {
+  const known = knownFailure(err);
+  console.error(`${where}: ${known === null ? errorText(err) : describeCauses(err)}`);
+  return known ?? "Something went wrong on the server. The API log has the details.";
 }

@@ -1,7 +1,17 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { SignInUnavailableError } from "../src/auth.js";
 import { MulterError } from "multer";
-import { badUpload, errorResponse } from "../src/httpErrors.js";
+import { badUpload, errorResponse, reportFailure } from "../src/httpErrors.js";
+import {
+  CollectionError,
+  DocumentCatalogTooLargeError,
+  DocumentReadError,
+  DocumentStoreDamagedError,
+  EmbeddingError,
+  GenerationError,
+  RerankingError,
+} from "../src/errors.js";
+import { friendlyError } from "../web/src/lib/format.js";
 
 describe("errorResponse", () => {
   test("a restarting database is a 503 that doesn't show the driver's message", () => {
@@ -35,5 +45,41 @@ describe("bad requests are 4xx, not 500", () => {
   });
   test("a full disk during an upload stays a server error", () => {
     expect(errorResponse(badUpload(Object.assign(new Error("no space left"), { code: "ENOSPC" })))).toBeNull();
+  });
+});
+
+describe("reportFailure", () => {
+  const report = (err: unknown) => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      return { text: reportFailure("[test]", err), logged: String(log.mock.calls[0]?.[0]) };
+    } finally {
+      log.mockRestore();
+    }
+  };
+  test.each([
+    [new EmbeddingError("Ollama at http://secret-host:11434/api/embed returned HTTP 500"), "Ollama is running"],
+    [new CollectionError("Collection 'secret-host' expects 768 (EMBED_DIM)"), "Qdrant is running"],
+    [new DocumentCatalogTooLargeError(10_000), "too many"],
+    [new RerankingError("secret-host"), "ranked"],
+    [new DocumentStoreDamagedError("C:/secret-host/documents.json"), "document"],
+    [new GenerationError("Cloudflare returned an invalid completion"), "couldn't be used"],
+    [new Error("ENOENT: C:/secret-host/x"), "Something went wrong"],
+  ])("%s gets plain words, and the details go to the log", (err, words) => {
+    const { text, logged } = report(err);
+    expect(text).toContain(words);
+    expect(text).not.toMatch(/secret-host|http:|HTTP|EMBED_DIM/);
+    expect(logged).toContain((err as Error).message);
+  });
+  test("a file that can't be read keeps its own message", () => {
+    expect(report(new DocumentReadError("This PDF is password-protected.")).text).toBe("This PDF is password-protected.");
+  });
+  test("the web app still recognises the answer service's errors", () => {
+    const { text } = report(new GenerationError("LocalCortex proxy returned HTTP 502"));
+    expect(friendlyError(`Failed to answer question: ${text}`)).toMatch(/answer service isn't responding/);
+  });
+  test("the web app shows a plain message without the API's prefix", () => {
+    const { text } = report(new GenerationError("Cloudflare returned no generated text"));
+    expect(friendlyError(`Generation failed: ${text}`)).toBe(text);
   });
 });

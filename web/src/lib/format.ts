@@ -32,12 +32,12 @@ const FRIENDLY_ERRORS: [RegExp, string][] = [
   [/generation timed out/i, "The answer took too long and was stopped. Try again."],
   [/failed while sending or reading|stream ended/i, "The connection dropped while answering. Try again."],
   [/Ollama/i, "Can't reach the local search model. Check that Ollama is running, then try again."],
-  [/Failed (?:to (?:search|read|count|list|scan)|hybrid search)/i, "Can't search your files. Check that Qdrant is running, then try again."],
+  [/Failed (?:to (?:search|read|count|list|scan)|hybrid search)|\(Qdrant\)/i, "Can't search your files. Check that Qdrant is running, then try again."],
   [/database unreachable/i, "Can't reach the chat database. Check that Postgres is running, then try again."],
 ];
 
 export function friendlyError(text: string): string {
-  return FRIENDLY_ERRORS.find(([re]) => re.test(text))?.[1] ?? text;
+  return FRIENDLY_ERRORS.find(([re]) => re.test(text))?.[1] ?? text.replace(/^(?:Failed to answer question|Generation failed): /, "");
 }
 
 export function citationLabel(c: Citation): string {
