@@ -69,6 +69,9 @@ export interface AnswerModel {
   description: string;
 }
 
+/** The longest question the API takes (src/requestChecks.ts MAX_QUESTION_CHARS). */
+export const MAX_QUESTION_CHARS = 8_000;
+
 /** What the loader can read (src/ingest/loader.ts SUPPORTED_EXTENSIONS). */
 export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".pdf", ".docx"];
 

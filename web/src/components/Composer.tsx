@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useDocuments } from "../state/documents";
-import { SUPPORTED_EXTENSIONS, type AnswerModel } from "../types";
+import { MAX_QUESTION_CHARS, SUPPORTED_EXTENSIONS, type AnswerModel } from "../types";
 import { CheckIcon, ChevronDownIcon, StopIcon, ArrowUpIcon, PlusIcon } from "./Icons";
 import { ConfirmDialog } from "./Modal";
 
@@ -163,7 +163,8 @@ interface ComposerProps {
 export function Composer({ onSend, onStreamAction, streamPhase, disabledReason = null, focusKey, models = [], model, onModelChange }: ComposerProps) {
   const [value, setValue] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
-  const canSend = value.trim().length > 0 && !streamPhase && !disabledReason;
+  const tooLong = value.trim().length > MAX_QUESTION_CHARS;
+  const canSend = value.trim().length > 0 && !tooLong && !streamPhase && !disabledReason;
 
   // Grow with the text up to MAX_HEIGHT, then scroll inside.
   useLayoutEffect(() => {
@@ -203,13 +204,20 @@ export function Composer({ onSend, onStreamAction, streamPhase, disabledReason =
         onKeyDown={onKeyDown}
         placeholder={disabledReason ?? "Ask localcortex anything about your documents..."}
         aria-label="Message"
+        aria-invalid={tooLong || undefined}
+        aria-describedby={tooLong ? "composer-too-long" : undefined}
       />
       <div className="composer-actions">
         <div className="composer-tools">
           <AddFilesButton />
           {model && onModelChange && <ModelPicker models={models} value={model} onChange={onModelChange} />}
         </div>
-        {!streamPhase && !disabledReason && (
+        {tooLong && (
+          <span id="composer-too-long" className="composer-too-long" role="status">
+            {value.trim().length.toLocaleString("en-US")} of {MAX_QUESTION_CHARS.toLocaleString("en-US")} characters. Shorten it to send.
+          </span>
+        )}
+        {!streamPhase && !disabledReason && !tooLong && (
           <span className="composer-hint" aria-hidden="true">
             ↵ send · ⇧↵ new line
           </span>

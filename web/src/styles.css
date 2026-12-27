@@ -1012,6 +1012,11 @@ button:disabled {
   font: var(--text-caption) / 1.4 var(--mono);
 }
 
+.composer-too-long {
+  color: var(--danger);
+  font-size: var(--text-caption);
+}
+
 .send-btn {
   flex: none;
   display: grid;
