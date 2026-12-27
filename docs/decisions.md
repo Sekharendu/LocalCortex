@@ -543,3 +543,17 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 
 **Alternatives:**
 - **Rely on `MAX_INGEST_BYTES`.** Not enough: 50 MB of plain text would take hours to index.
+
+## 2026-12-28 — What naming a file in a question does
+
+**Decision:** This extends the 2026-12-26 rule on guessed file names.
+
+- **The exact file name or quoted title of a real file:** if nothing in it clears the relevance threshold, its best passages are used anyway. The prompt's "context is insufficient" rule still applies.
+- **A looser match:** the normal threshold applies, then the whole Space is searched.
+- **A quoted title without an extension that matches nothing:** the whole Space is searched. A quoted file name with an extension still answers that the file isn't there.
+- **An unquoted file name that doesn't exist:** the whole Space is searched. If nothing is relevant, the reply says the file isn't in the Space.
+
+**Why:** "What does config.txt say?" scores low against every passage, so a question about a real file was refused.
+
+**Alternatives:**
+- **Lower the threshold for every question that mentions a file.** Rejected: off-topic questions would reach other files' passages.

@@ -8,6 +8,12 @@ export interface DocumentScope {
   references: string[];
   /** Undefined alone means unrestricted. Empty means explicitly unavailable. */
   documentIds?: string[];
+  /** Resolved only. "exact": every document was named by its full file name or its quoted
+   * title, so its own chunks may be read below the relevance gate. "loose": the wording
+   * only resembles a title, so when nothing in it matches the whole Space is searched. */
+  match?: "exact" | "loose";
+  /** File names in the question that no document has, for "that file isn't here". */
+  notFound?: string[];
 }
 
 export function normalizeIdentity(value: string): string {
@@ -27,7 +33,7 @@ export function explicitReferences(question: string): string[] {
 /** Quoted names are what the user says a document is called: one that isn't there is
  * reported as missing. Unquoted ones are guesses ("the Vacation Policy" may be a section
  * of a handbook, "config.txt" a file a document talks about) and only count when they
- * match a real document. */
+ * match a real document. So does a quoted title: only a quoted file name is certain. */
 function documentReferences(question: string): { quoted: string[]; guessed: string[] } {
   const refs: string[] = [];
   for (const m of question.matchAll(/\b(?:paper|document|report|bulletin|title|file)(?:\s+(?:called|named|titled))?\s+["“]([\s\S]+?)["”](?=$|[\s:;,?.)])/gi)) refs.push(m[1]!);
@@ -42,13 +48,14 @@ function documentReferences(question: string): { quoted: string[]; guessed: stri
   return { quoted, guessed: [...new Set(refs)].filter(ref => !quoted.includes(ref)) };
 }
 
+const isFileName = (reference: string) => /\.(?:pdf|docx|md|txt)$/i.test(reference);
 const fileName = (source: string) => source.split(/[\\/]/).pop() ?? source;
 
 /** Unquoted file names with spaces ("my notes.txt"), which the grammar above only sees
  * the last word of. Longest first, so "my notes.txt" wins over an existing "notes.txt". */
 function spacedFileNames(question: string, headers: ChunkPayload[]): string[] {
   const found: string[] = [];
-  const names = [...new Set(headers.map(h => fileName(h.source)))].filter(name => /\s/.test(name) && /\.(?:pdf|docx|md|txt)$/i.test(name));
+  const names = [...new Set(headers.map(h => fileName(h.source)))].filter(name => /\s/.test(name) && isFileName(name));
   let rest = question;
   for (const name of names.sort((a, b) => b.length - a.length)) {
     const at = rest.toLowerCase().indexOf(name.toLowerCase());
@@ -176,14 +183,13 @@ export function resolveFromHeaders(question: string, headers: ChunkPayload[]): D
   const { quoted, guessed } = documentReferences(question);
   if (!quoted.length && !guessed.length) return { status: "unrestricted", references: [] };
   const spaced = spacedFileNames(question, headers).filter(name => !quoted.some(ref => ref.includes(name)));
-  const wanted = [
-    ...quoted.map(reference => ({ reference, matches: identityMatches(reference, headers) })),
-    // An unquoted name that matches no document is dropped, not reported as missing.
-    ...[...spaced, ...guessed.filter(ref => !spaced.some(name => name.endsWith(ref)))]
-      .map(reference => ({ reference, matches: identityMatches(reference, headers) }))
-      .filter(({ matches }) => matches.length > 0),
-  ];
-  if (!wanted.length) return { status: "unrestricted", references: [] };
+  const named = [...quoted, ...spaced, ...guessed.filter(ref => !spaced.some(name => name.endsWith(ref)))]
+    .map(reference => ({ reference, matches: identityMatches(reference, headers) }));
+  const notFound = named.filter(n => !n.matches.length && isFileName(n.reference)).map(n => n.reference);
+  // A name that matches no document is dropped, not reported as missing: "Vacation
+  // Policy" is often a section. A quoted file name can only be a file.
+  const wanted = named.filter(n => n.matches.length > 0 || (quoted.includes(n.reference) && isFileName(n.reference)));
+  if (!wanted.length) return { status: "unrestricted", references: [], ...(notFound.length ? { notFound } : {}) };
   const references = wanted.map(w => w.reference);
   const versions = [...new Set(references.flatMap(ref => referenceVersions(question, ref)))];
   if (conflicting(versions)) return { status: "ambiguous", references, documentIds: [] };
@@ -195,13 +201,16 @@ export function resolveFromHeaders(question: string, headers: ChunkPayload[]): D
       if (byFileName && versions.length === 0) return true;
       return present !== undefined && !conflicting(present) && versions.every(v => present.includes(v));
     });
-    if (!candidates.length) return { status: "missing", references, documentIds: [] };
+    if (!candidates.length) return { status: "missing", references, documentIds: [], ...(notFound.length ? { notFound } : {}) };
     // Several uploads of one document are all searched; only a different version or
     // date makes them different documents.
     if (new Set(candidates.map(c => [...(c.present ?? [])].sort().join())).size > 1) return { status: "ambiguous", references, documentIds: [] };
     ids.push(...candidates.map(c => c.documentId));
   }
-  return { status: "resolved", references, documentIds: [...new Set(ids)] };
+  const exact = references.every(ref => isFileName(ref) || quoted.includes(ref));
+  // A loose name with a version is neither: searching elsewhere could answer from another version.
+  const match = exact ? "exact" : versions.length ? undefined : "loose";
+  return { status: "resolved", references, documentIds: [...new Set(ids)], ...(match ? { match } : {}) };
 }
 
 const conflicting = (versions: string[]) =>
@@ -217,16 +226,24 @@ interface IdentityMatch {
 
 /** Documents whose file name or leading title is `reference`, whatever their version. */
 function identityMatches(reference: string, headers: ChunkPayload[]): IdentityMatch[] {
-  const isFileName = /\.(pdf|docx|md|txt)$/i.test(reference);
+  const byName = isFileName(reference);
   const needle = normalizeIdentity(reference);
   return headers.flatMap(header => {
     const sourceMatch = normalizeIdentity(fileName(header.source)) === needle;
     // Only the title/header prefix, never body evidence or annotation IDs. Wrapped
     // title lines and Unicode punctuation normalize identically to user text.
     const titleEnd = leadingTitleEnd(header.text.slice(0, 1600), needle);
-    if (!sourceMatch && (isFileName || titleEnd === undefined)) return [];
-    return [{ documentId: header.documentId, byFileName: isFileName && sourceMatch, present: candidateVersions(header, titleEnd) }];
+    if (!sourceMatch && (byName || titleEnd === undefined)) return [];
+    return [{ documentId: header.documentId, byFileName: byName && sourceMatch, present: candidateVersions(header, titleEnd) }];
   });
+}
+
+/** The reply when nothing was found and the question named a file that isn't there; null
+ * when it named none. */
+export function missingFileReply(scope: DocumentScope): string | null {
+  const names = scope.notFound?.map(name => `"${name}"`);
+  if (!names?.length) return null;
+  return `I couldn't find a file called ${names.join(" or ")}, and nothing else in your documents answers this. Check the file name in the Files panel, or upload the file first.`;
 }
 
 export async function resolveDocumentScope(question: string, collection: string, spaceId?: string): Promise<DocumentScope> {

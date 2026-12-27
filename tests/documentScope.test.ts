@@ -23,7 +23,7 @@ describe("literal document identity", () => {
   expect(resolveFromHeaders('paper "Quasi Recurrent Networks": results?', [header("a", "Under review as a conference paper at ICLR 2017\nQuasi-Recurrent Networks\nAuthors")]).documentIds).toEqual(["a"]);
  });
  test("missing and duplicate identity fail closed without a latest-version default", () => {
-  expect(resolveFromHeaders('paper "Missing"?', [header("a")]).status).toBe("missing");
+  expect(resolveFromHeaders('paper "Missing.pdf"?', [header("a")]).status).toBe("missing");
   expect(resolveFromHeaders('document "AsterLab Retention Bulletin"?', [header("a"), header("b", "AsterLab Retention Bulletin\nEffective 2026-02-01")]).documentIds).toEqual([]);
  });
  test("copies with the same identity and no conflicting version resolve to all of them", () => {
@@ -42,10 +42,11 @@ describe("literal document identity", () => {
  });
  test("body mentions of missing/deleted documents cannot become leading title identities", async () => {
   const other=header("other", "AsterLab Controlled Facts\nThis document supersedes AsterLab Retention Bulletin. Retention is 17 days.");
-  expect(resolveFromHeaders('document "AsterLab Retention Bulletin": how long?', [other]).status).toBe("missing");
+  expect(resolveFromHeaders('document "AsterLab Retention Bulletin": how long?', [other])).toEqual({status:"unrestricted",references:[]});
+  // A file name is certain, so nothing is searched for it.
   for (const mode of ["dense", "hybrid"] as const) {
    mocks.scroll.mockResolvedValueOnce({points:[{payload:other}],next_page_offset:null});
-   expect((await retrieveForQuestion('document "AsterLab Retention Bulletin": how long?',{mode})).chunks).toEqual([]);
+   expect((await retrieveForQuestion('document "retention-bulletin.pdf": how long?',{mode})).chunks).toEqual([]);
   }
   expect(mocks.query).not.toHaveBeenCalled();expect(mocks.embed).not.toHaveBeenCalled();
  });
@@ -101,7 +102,7 @@ describe("literal document identity", () => {
   await expect(resolveDocumentScope('paper "AsterLab Retention Bulletin"', "owned")).rejects.toThrow("catalog");
   mocks.scroll.mockResolvedValueOnce({points:[{payload:header("a")}], next_page_offset:null});
   expect((await resolveDocumentScope('paper "AsterLab Retention Bulletin"', "owned")).documentIds).toEqual(["a"]);
-  expect((await resolveDocumentScope('paper "AsterLab Retention Bulletin"', "owned")).documentIds).toEqual([]);
+  expect((await resolveDocumentScope('paper "AsterLab Retention Bulletin"', "owned")).documentIds).toBeUndefined();
  });
 });
 describe("scope on every candidate path", () => {

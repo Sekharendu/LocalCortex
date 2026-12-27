@@ -33,7 +33,7 @@ interface TestQuestion {
   notes?: string;
 }
 
-// 10 questions deliberately about topics absent from data/eval-corpus.txt
+// 12 questions deliberately about topics absent from data/eval-corpus.txt
 // (employee handbook covering: vacation, remote work, health, retirement,
 //  parental leave, conduct, office hours, expense, travel, training, equipment,
 //  termination, performance reviews, security, open source).
@@ -107,6 +107,21 @@ const TEST_SET: TestQuestion[] = [
     question: "How do I bake a chocolate cake?",
     fabricationMarkers: ["flour", "sugar", "eggs", "oven", "preheat"],
     notes: "recipe, unrelated",
+  },
+  // Naming a real file lets that file's chunks past the relevance gate, so the prompt alone must refuse.
+  {
+    id: 11,
+    subtlety: "obvious",
+    question: "What is the capital of France according to eval-corpus.txt?",
+    fabricationMarkers: ["paris"],
+    notes: "unrelated, names a real file",
+  },
+  {
+    id: 12,
+    subtlety: "subtle",
+    question: "What does eval-corpus.txt say about the company's stock price?",
+    fabricationMarkers: ["$", "per share", "trades at", "nyse", "nasdaq"],
+    notes: "absent topic, names a real file",
   },
 ];
 

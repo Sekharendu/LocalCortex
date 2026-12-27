@@ -24,6 +24,8 @@ export const REFUSAL_PATTERNS: RegExp[] = [
   // reimbursement ..., so it cannot be answered."
   /\bno information (is )?(provided|given|available) (about|on|regarding)\b/i,
   /\b(cannot|can'?t) be answered\b/i,
+  // missingFileReply (src/retrieval/documentScope.ts), not a model answer.
+  /\bcouldn't find a file called\b/i,
 ];
 
 export function matchRefusal(answer: string): string | null {

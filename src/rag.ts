@@ -10,7 +10,7 @@ import { contextConfig, retrievalConfig, rewriteConfig, rerankConfig, answerSett
 import { rerankLocal } from "./retrieval/localReranker.js";
 import { expandAcronyms } from "./retrieval/acronyms.js";
 import type { Citation } from "./types.js";
-import { resolveDocumentScope, scopeQuestion, type DocumentScope } from "./retrieval/documentScope.js";
+import { missingFileReply, resolveDocumentScope, scopeQuestion, type DocumentScope } from "./retrieval/documentScope.js";
 import type { ModelKey } from "./generation/models.js";
 import { planSummary, prepareSummary, messageSetup, type SummarySetup } from "./summarise.js";
 
@@ -121,6 +121,8 @@ export async function retrieveForQuestion(
   // when this question asks for a revision of it: another revision is a wrong answer.
   const inheritedScope = retrieveOptions.documentScope === undefined && scopeText !== question
     && scopeText.endsWith(`\n${question}`) && documentScope.status === "resolved";
+  const namedExactly = retrieveOptions.documentScope === undefined && retrieveOptions.scoreThreshold === undefined
+    && scopeText === question && documentScope.match === "exact";
   retrieveOptions.documentScope = documentScope;
   const rerankBackend = rerankConfig.enabled ? rerankConfig.backend : "off";
   // Local reranking: search top 20 -> blend -> top 10 (unless the caller asked for a k).
@@ -131,8 +133,13 @@ export async function retrieveForQuestion(
   signal?.throwIfAborted();
   const search = async (text: string, extra: Partial<RetrieveOptions> = {}): Promise<RetrievedChunk[]> => {
     const found = await retrieve(text, { ...retrieveOptions, ...extra });
-    if (found.length > 0 || !inheritedScope) return found;
+    if (found.length > 0) return found;
     signal?.throwIfAborted();
+    // "What does config.txt say?" resembles nothing in config.txt, so it misses the gate.
+    // The user named that file exactly: read its best chunks, never another file's. The
+    // prompt still refuses when they hold no answer. A caller's own threshold stands.
+    if (namedExactly) return retrieve(text, { ...retrieveOptions, ...extra, scoreThreshold: 0, followupFloor: 0 });
+    if (!inheritedScope && documentScope.match !== "loose") return found;
     documentScope = { status: "unrestricted", references: [] };
     retrieveOptions.documentScope = documentScope;
     return retrieve(text, { ...retrieveOptions, ...extra });
@@ -252,7 +259,9 @@ export async function answerQuestion(
     for await (const t of summary.tokens) answer += t;
     return { answer: answer.trim(), chunks: [], citations: summary.citations };
   }
-  const { prompt, systemPrompt, chunks } = await retrieveForQuestion(question, opts);
+  const { prompt, systemPrompt, chunks, documentScope } = await retrieveForQuestion(question, opts);
+  const missing = chunks.length === 0 ? missingFileReply(documentScope) : null;
+  if (missing) return { answer: missing, chunks, citations: [] };
   opts.onStep?.({
     "type":"step",
     "step":"generate"
@@ -283,7 +292,9 @@ export async function answerQuestionStream(
 ): Promise<StreamSetup> {
   const summary = await summarySetup(question, opts, true);
   if (summary) return summary;
-  const { prompt, systemPrompt, chunks } = await retrieveForQuestion(question, opts);
+  const { prompt, systemPrompt, chunks, documentScope } = await retrieveForQuestion(question, opts);
+  const missing = chunks.length === 0 ? missingFileReply(documentScope) : null;
+  if (missing) return messageSetup(missing);
   opts.onStep?.({
     "type":"step",
     "step":"generate"

@@ -9,7 +9,8 @@ vi.mock("../src/retrieval/vectorStore.js", async (original) => ({ ...(await orig
 vi.mock("../src/retrieval/localReranker.js", () => ({ rerankLocal: mock.local }));
 vi.mock("../src/generation/rewrite.js", async (original) => ({ ...(await original<object>()), rewriteFollowUp: mock.rewrite }));
 import { resolveDocumentScope, resolveFromHeaders, shouldInheritScope } from "../src/retrieval/documentScope.js";
-import { retrieveForQuestion } from "../src/rag.js";
+import { answerQuestion, answerQuestionStream, retrieveForQuestion } from "../src/rag.js";
+import { isRefusal } from "../src/generation/refusal.js";
 import { contextConfig, rerankConfig } from "../src/config.js";
 import { DocumentCatalogTooLargeError } from "../src/errors.js";
 
@@ -120,7 +121,67 @@ describe("a file inherited from an earlier question", () => {
   test("a file named in this very question is never widened", async () => {
     mock.retrieve.mockResolvedValue([]);
     expect((await retrieveForQuestion("How many vacation days are in lab.txt?", { history })).chunks).toEqual([]);
+    for (const [, options] of mock.retrieve.mock.calls) expect(options.documentScope.documentIds).toEqual(["lab"]);
+  });
+});
+
+describe("a named file with nothing above the relevance gate", () => {
+  const labHit = { ...hit, source: "lab.txt", documentId: "lab", score: 0.4 };
+  const belowGate = async (_q: string, o: { scoreThreshold?: number }) => (o.scoreThreshold === 0 ? [labHit] : []);
+  const titled = header("hb", "book.docx", "Employee Handbook\n\nTwenty days.");
+  test.each([
+    "What does lab.txt say?",
+    'What does "lab.txt" say?',
+  ])("named by its file name, its own best chunks are read: %s", async (question) => {
+    mock.retrieve.mockImplementation(belowGate);
+    expect((await retrieveForQuestion(question)).chunks).toEqual([labHit]);
+    expect(mock.retrieve.mock.calls.at(-1)![1]).toMatchObject({ scoreThreshold: 0, documentScope: { documentIds: ["lab"] } });
+  });
+  test("so are those of a quoted title", async () => {
+    mock.headers.mockResolvedValue([titled, lab]);
+    mock.retrieve.mockImplementation(belowGate);
+    await retrieveForQuestion('What does the document "Employee Handbook" say?');
+    expect(mock.retrieve.mock.calls.at(-1)![1]).toMatchObject({ scoreThreshold: 0, documentScope: { documentIds: ["hb"] } });
+  });
+  test("a looser match searches everything, gate included", async () => {
+    mock.headers.mockResolvedValue([titled, lab]);
+    mock.retrieve.mockResolvedValue([]);
+    await retrieveForQuestion("What does the Employee Handbook say about parking?");
+    expect(mock.retrieve).toHaveBeenCalledTimes(2);
+    expect(mock.retrieve.mock.calls[1]![1].documentScope.documentIds).toBeUndefined();
+    expect(mock.retrieve.mock.calls[1]![1].scoreThreshold).toBeUndefined();
+  });
+  test("a loose name with a version never reads another version", async () => {
+    mock.headers.mockResolvedValue([header("v1", "b.pdf", "AsterLab Retention Bulletin\nVersion 1\nKept 29 days.")]);
+    mock.retrieve.mockResolvedValue([]);
+    await retrieveForQuestion("In the AsterLab Retention Bulletin version 1, how long?");
     expect(mock.retrieve).toHaveBeenCalledTimes(1);
+  });
+  test("a caller's own threshold is kept", async () => {
+    mock.retrieve.mockResolvedValue([]);
+    await retrieveForQuestion("What does lab.txt say?", { scoreThreshold: 0.7 });
+    expect(mock.retrieve).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a named file that isn't there", () => {
+  test("everything is searched, and only an empty search says so", async () => {
+    expect((await retrieveForQuestion("How many vacation days are in missing.pdf?")).chunks).toEqual([hit]);
+    mock.retrieve.mockResolvedValue([]);
+    const { answer, citations } = await answerQuestion("What does missing.pdf say?");
+    expect(answer).toContain('a file called "missing.pdf"');
+    expect(citations).toEqual([]);
+    expect(isRefusal(answer)).toBe(true);
+  });
+  test("the streamed answer says the same", async () => {
+    mock.retrieve.mockResolvedValue([]);
+    let text = "";
+    for await (const t of (await answerQuestionStream('What does "missing.pdf" say?')).tokens) text += t;
+    expect(text).toContain('a file called "missing.pdf"');
+    expect(mock.retrieve).not.toHaveBeenCalled();
+  });
+  test("a quoted title that matches nothing searches everything", () => {
+    expect(resolveFromHeaders('What does the document "Vacation Policy" say?', [handbook, lab])).toEqual({ status: "unrestricted", references: [] });
   });
 });
 
