@@ -107,6 +107,19 @@ export function DocumentsPanel({ conversationId }: { conversationId: string | nu
     void refresh();
   }, [refresh]);
 
+  // Escape closes the panel, unless something in front of it takes the key: a confirm, a dialog,
+  // a menu, or a rename box. Capture, so this looks before those have closed themselves.
+  const confirmOpen = confirmingId !== null || duplicates !== null;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || confirmOpen) return;
+      if (e.target instanceof HTMLInputElement || document.querySelector('[aria-modal="true"], [role="menu"], [role="dialog"]')) return;
+      setPanelOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [confirmOpen, setPanelOpen]);
+
   // A Space switch drops any half-open confirm.
   useEffect(() => {
     setConfirmingId(null);
