@@ -64,6 +64,10 @@ function badRequest(err: unknown): { status: number; error: string } | null {
     return { status: 415, error: "unsupported text encoding (send the body as UTF-8)" };
   }
   if (type === "entity.parse.failed") return { status: 400, error: "request body is not valid JSON" };
+  // Marked as compressed, but it isn't, or it was cut off (zlib codes; the body parser adds the 400).
+  if (typeof code === "string" && code.startsWith("Z_") && status === 400) {
+    return { status: 400, error: "the request body could not be decompressed" };
+  }
   if (err instanceof URIError) return { status: 400, error: "the address contains an invalid % sequence" };
   // Postgres can't store a NUL character in text (22021) or JSON (22P05).
   if (code === "22021" || code === "22P05") return { status: 400, error: "text can't contain NUL characters" };

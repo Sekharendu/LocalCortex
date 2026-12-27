@@ -37,6 +37,7 @@ describe("bad requests are 4xx, not 500", () => {
     [new MulterError("LIMIT_UNEXPECTED_FILE", "other"), 400, "'file'"],
     [new MulterError("LIMIT_FILE_SIZE"), 413, "too large"],
     [badUpload(new Error("Unexpected end of form")), 400, "upload"],
+    [Object.assign(new Error("raw parser text"), { status: 400, code: "Z_DATA_ERROR" }), 400, "decompressed"],
     [Object.assign(new Error('invalid byte sequence for encoding "UTF8": 0x00'), { code: "22021", severity: "ERROR" }), 400, "NUL"],
   ])("%s", (err, status, text) => {
     const res = errorResponse(err);
