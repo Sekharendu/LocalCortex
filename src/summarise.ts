@@ -153,7 +153,7 @@ const STOPWORDS = new Set(
   ("a an the of for on in to at by with and or from me my our your us we i you it its this that these those " +
     "please pls kindly can could would will may hey hi ok okay so now then help want need like get give write " +
     "provide show make produce create prepare send do tell what whats is are was about all does cover contain " +
-    "talk discuss deal summary summaries summarise summarize summarisation summarization sum up recap overview " +
+    "talk discuss deal say says said summary summaries summarise summarize summarisation summarization sum up recap overview " +
     "rundown synopsis gist tldr tl dr short brief quick high level general whole entire full key main points " +
     "point bullet bullets bulleted list some one ones s d ll re").split(" "),
 );
@@ -258,6 +258,9 @@ export function matchDocuments(question: string, docs: AvailableDocument[]): Mat
     // ("employee handbook" -> employee-handbook.txt over a title "Employee Handbook").
     const byName = full.filter((s) => s.inName === total && s.nameExact);
     if (byName.length === 1) return { status: "resolved", doc: byName[0]!.doc };
+    // "the handbook": the one file called a handbook wins over files only titled so.
+    const named = full.filter((s) => s.inName === total);
+    if (named.length === 1) return { status: "resolved", doc: named[0]!.doc };
     const best = Math.max(...full.map((s) => s.score));
     const top = full.filter((s) => s.score === best);
     // Ties on everything but the extension ("eval-corpus docx" vs .txt): the generic word decides.
@@ -394,6 +397,14 @@ export type SummaryPlan =
   | { kind: "summary"; doc: AvailableDocument };
 
 /** "give me a recap of HOW MANY vacation days I get": a question, not a document. */
+// "summarise everything", "a summary of all my documents", "summarise this Space please"
+const EVERY_DOCUMENT =
+  /\b(?:everything|(?:all|each|every)(?:\s+of)?(?:\s+(?:the|my|our|these|those))?\s+(?:documents?|docs?|files?|papers?|uploads?)|(?:this|the|my|our|entire|whole)\s+space)(?:\s+in\s+(?:this|the|my)\s+space)?(?:,?\s+(?:please|pls|briefly|for me))*\s*[.?!]*$/i;
+const ONE_AT_A_TIME = "I can summarise one document at a time.";
+// The request says it means a document, not a topic: a quoted name, a file name, or "the Pfizer report".
+const QUOTED_OR_FILE = /["“”]|\.(?:pdf|docx|md|txt)\b/i;
+const DOCUMENT_NOUN = /\b(?:report|paper|document|doc|file|pdf|docx)\b/i;
+
 const EMBEDDED_QUESTION = /\b(?:how|when|whether|who|where|why|which|what)\b/i;
 
 /** Pure decision given the documents; planSummary adds the lookups. */
@@ -412,6 +423,10 @@ export function decideSummary(
   if (!intent) return null;
   const asksSomething = EMBEDDED_QUESTION.test(question);
   if (docs.length === 0) return intent === "strong" && !asksSomething ? { kind: "message", text: NO_DOCUMENTS_MESSAGE } : null;
+  if (intent === "strong" && EVERY_DOCUMENT.test(question.replace(FORMAT_PHRASES, " ").trim())) {
+    if (docs.length === 1) return { kind: "summary", doc: docs[0]! };
+    return { kind: "message", text: clarificationMessage(docs, ONE_AT_A_TIME) };
+  }
   const m = matchDocuments(question, docs);
   if (m.status === "resolved") return { kind: "summary", doc: m.doc };
   if (m.status === "ambiguous") return { kind: "message", text: clarificationMessage(m.candidates) };
@@ -423,6 +438,8 @@ export function decideSummary(
     return { kind: "message", text: clarificationMessage(docs) };
   }
   if (asksSomething) return null;
+  // "Summarise the vacation rules" is a topic inside the documents: an ordinary question.
+  if (!QUOTED_OR_FILE.test(question) && !DOCUMENT_NOUN.test(question)) return null;
   const wanted = [...m.terms.specific, ...m.terms.generic].join(" ");
   const lead = `I couldn't find a document called "${wanted}".`;
   const ordered = m.status === "partial" ? [...m.candidates, ...docs.filter((d) => !m.candidates.includes(d))] : docs;

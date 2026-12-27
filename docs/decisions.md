@@ -557,3 +557,12 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 
 **Alternatives:**
 - **Lower the threshold for every question that mentions a file.** Rejected: off-topic questions would reach other files' passages.
+
+## 2026-12-28 — Summaries cover one named file
+
+**Decision:** "Summarise the vacation rules" names no file, so it is answered as a normal question. "Summarise everything" lists the files and asks for one, unless the Space holds a single file.
+
+**Why:** Summary requests about a topic were answered "couldn't find a document called…".
+
+**Alternatives:**
+- **Summarise the whole Space.** Not done: the text of many files doesn't fit in one answer's context.

@@ -82,7 +82,13 @@ describe("matchDocuments", () => {
     const m = matchDocuments("summarise the eval corpus", docs);
     expect(m.status).toBe("ambiguous");
     if (m.status === "ambiguous") expect(m.candidates.map((d) => d.documentId).sort()).toEqual(["d1", "h"]);
-    expect(matchDocuments("summarise the handbook", docs).status).toBe("ambiguous");
+    // Two files titled "Employee Handbook", neither named so.
+    expect(matchDocuments("summarise the handbook", docs.filter((d) => d.documentId !== "eh")).status).toBe("ambiguous");
+  });
+  test("a file named after the word wins over files only titled so", () => {
+    for (const q of ["summarise the handbook", "Summarise what the handbook says"]) {
+      expect(matchDocuments(q, docs)).toMatchObject({ status: "resolved", doc: { documentId: "eh" } });
+    }
   });
   test("none and partial", () => {
     expect(matchDocuments("summarise the Moderna filing", docs).status).toBe("none");
@@ -167,18 +173,33 @@ describe("decideSummary", () => {
   });
   test("clear match, ambiguous, no match, no documents", () => {
     expect(decideSummary("summarise the Pfizer report", [], docs)).toEqual({ kind: "summary", doc: byId("p") });
-    const amb = decideSummary("summarise the handbook", [], docs);
+    const amb = decideSummary("summarise the eval corpus", [], docs);
     expect(amb?.kind).toBe("message");
     if (amb?.kind === "message") expect(amb.text).toMatch(/1\. .*handbook|eval-corpus/);
-    const none = decideSummary("summarise the Moderna filing", [], docs);
+    const none = decideSummary("summarise the Moderna report", [], docs);
     expect(none?.kind).toBe("message");
     if (none?.kind === "message") {
-      expect(none.text).toContain('couldn\'t find a document called "moderna filing"');
+      expect(none.text).toContain('couldn\'t find a document called "moderna report"');
       expect(none.text.match(/^\d+\. /gm)).toHaveLength(docs.length);
     }
     expect(decideSummary("summarise the handbook", [], [])).toEqual({ kind: "message", text: NO_DOCUMENTS_MESSAGE });
     expect(decideSummary("How many vacation days?", [], docs)).toBeNull();
   });
+  test.each(["Summarise the vacation rules", "Give me a summary of the parking rules", "summarise the vacation policy"])(
+    "a topic that names no document is an ordinary question: %s", (q) => {
+      expect(decideSummary(q, [], docs)).toBeNull();
+    });
+  test.each(['Summarise "Vacation Rules"', "Summarise vacation-rules.pdf", "Summarise the vacation rules document"])(
+    "a missing document is still reported: %s", (q) => {
+      expect(decideSummary(q, [], docs)).toMatchObject({ kind: "message", text: expect.stringContaining("couldn't find a document called") });
+    });
+  test.each(["Summarise this Space", "Summarise everything", "Give me a summary of all my documents", "Summarise all the files in this Space in 5 bullet points", "summarise every document please"])(
+    "a request for everything lists the documents: %s", (q) => {
+      const plan = decideSummary(q, [], docs);
+      expect(plan).toMatchObject({ kind: "message", text: expect.stringContaining("one document at a time") });
+      expect(listedCandidates([{ role: "user", content: q }, { role: "assistant", content: (plan as { text: string }).text }])).toHaveLength(docs.length);
+      expect(decideSummary(q, [], [byId("r")])).toEqual({ kind: "summary", doc: byId("r") });
+    });
   test("weak intent only when a document is named", () => {
     expect(decideSummary("what is resume.pdf about?", [], docs)).toEqual({ kind: "summary", doc: byId("r") });
     expect(decideSummary("what is the vacation policy about?", [], docs)).toBeNull();
