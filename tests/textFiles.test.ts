@@ -34,6 +34,24 @@ describe("text file encodings", () => {
     // é = E9, “ = 93, ” = 94, € = 80
     expect(await load(Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x20, 0x93, 0x61, 0x94, 0x20, 0x80, 0x35]))).toBe("Café “a” €5");
   });
+  test("UTF-8 with a few bad bytes stays UTF-8", async () => {
+    const bytes = Buffer.concat([Buffer.from(TEXT), Buffer.from([0x20, 0xe9, 0x20]), Buffer.from("naïve")]);
+    expect(await load(bytes)).toBe(`${TEXT} \ufffd naïve`);
+    const cutOff = Buffer.from("Менеджер утверждает отпуск").subarray(0, -1);
+    expect(await load(cutOff)).toContain("Менеджер утверждает");
+  });
+  test("Windows-1252 with quotes, dashes and doubled accents is kept", async () => {
+    // “oh…”—créée, and a line drawn with one repeated character
+    const bytes = Buffer.from([0x93, 0x6f, 0x68, 0x85, 0x94, 0x97, 0x63, 0x72, 0xe9, 0xe9, 0x65, 0x0a, 0xc4, 0xc4, 0xc4, 0xc4]);
+    expect(await load(bytes)).toBe("“oh…”—créée\nÄÄÄÄ");
+  });
+  test.each([
+    ["Cyrillic (Windows-1251)", [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2, 0x2c, 0x20, 0xec, 0xe8, 0xf0]],
+    ["Japanese (Shift-JIS)", [0x82, 0xb1, 0x82, 0xf1, 0x82, 0xc9, 0x82, 0xbf, 0x82, 0xcd, 0x90, 0xa2, 0x8a, 0x45]],
+    ["Chinese (GBK)", [0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xca, 0xc0, 0xbd, 0xe7]],
+  ])("%s is refused with advice instead of indexed as garbage", async (_name, bytes) => {
+    await expect(load(Buffer.from(bytes))).rejects.toThrow(/save the file as UTF-8/i);
+  });
   test.each([["just over", 2_000_001], ["far over", 7_000_000]])("text %s the limit is refused", async (_name, length) => {
     await expect(load(Buffer.alloc(length, "word "))).rejects.toThrow(/too much text.*2,000,000.*Split/);
   });

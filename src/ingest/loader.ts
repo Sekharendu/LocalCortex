@@ -55,16 +55,51 @@ function decodeBytes(buf: Buffer): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(buf);
   } catch {
-    // Not UTF-8: older Windows files. Every byte is valid here, so the check below decides if it's text.
-    return new TextDecoder("windows-1252").decode(buf);
+    // A few bad bytes in a UTF-8 file (a cut-off end, a pasted character) cost only themselves.
+    // Windows-1252 text almost never forms valid UTF-8 sequences by accident.
+    const utf8 = new TextDecoder("utf-8").decode(buf);
+    const bad = countMatches(utf8, /\ufffd/g);
+    if (countMatches(utf8, /[^\x00-\x7f\ufffd]/gu) >= bad) return utf8;
+    const windows = new TextDecoder("windows-1252").decode(buf);
+    if (!looksWestern(windows)) {
+      throw new DocumentReadError("This file's text encoding isn't supported. Save the file as UTF-8 and upload it again.");
+    }
+    return windows;
   }
+}
+
+function countMatches(text: string, pattern: RegExp): number {
+  let n = 0;
+  for (const _ of text.matchAll(pattern)) n++;
+  return n;
+}
+
+/** Punctuation and signs that Western text puts next to each other or next to accented letters. */
+const WESTERN_SIGNS = "\u00a0\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u2022\u00ab\u00bb\u20ac\u00a3\u00a9\u00ae\u2122\u00b0\u00b7";
+/** Share of the non-ASCII characters that may stand in runs of three or more. */
+const MAX_RUN_SHARE = 0.3;
+
+/**
+ * Whether text read as Windows-1252 really was. Every byte is valid in it, so Cyrillic, Greek or
+ * Japanese files decode too, into runs like "Ïðèâåò"; in Western words accented letters
+ * stand alone or in pairs. A run of one repeated character is a drawn line, not a word.
+ */
+function looksWestern(text: string): boolean {
+  let total = 0;
+  let inRuns = 0;
+  for (const [run] of text.matchAll(new RegExp(`[^\\x00-\\x7f${WESTERN_SIGNS}]+`, "g"))) {
+    if (new Set(run).size === 1 && run.length > 1) continue;
+    total += run.length;
+    if (run.length >= 3) inRuns += run.length;
+  }
+  return inRuns <= total * MAX_RUN_SHARE;
 }
 
 /** The text of a .txt/.md file in the encodings people really have, or an error if it isn't text. */
 function decodeText(buf: Buffer): string {
   const text = decodeBytes(buf);
   // eslint-disable-next-line no-control-regex
-  const control = text.match(/[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f]/g)?.length ?? 0;
+  const control = countMatches(text, /[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f]/g);
   const start = buf.toString("latin1", 0, 5);
   if (control > text.length * MAX_CONTROL_SHARE || start === "%PDF-" || start.startsWith("PK\x03\x04")) {
     throw new DocumentReadError("This doesn't look like a text file. If it was renamed, upload it with its original type.");
