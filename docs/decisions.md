@@ -528,3 +528,9 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 
 **Alternatives:**
 - **A lock in Postgres.** Not needed while the app runs one API process. It would be needed before running several.
+
+## 2026-12-28 — A missing document list is also restored from its copy
+
+**Decision:** This changes the 2026-12-26 rule that a missing `documents.json` means "no documents yet". If its `.bak` copy exists, the list is restored from it. Only when both are missing is it a new install.
+
+**Why:** When the file went missing, the app showed an empty library although a good copy sat next to it.

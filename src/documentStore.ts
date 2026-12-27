@@ -60,16 +60,17 @@ async function load(file: string): Promise<Loaded> {
   }
 }
 
-/** The store, recovered from the backup if the file is damaged. Call only inside `serialize`. */
+/** The store, recovered from the backup if the file is damaged or gone. Call only inside `serialize`. */
 async function readStore(): Promise<StoreShape> {
   const main = await load(DOC_STORE_PATH);
   if (main.state === "ok") return main.store;
-  if (main.state === "missing") return {};
   const backup = await load(BACKUP_PATH);
+  if (main.state === "missing" && backup.state === "missing") return {}; // a new install
   if (backup.state !== "ok") throw new DocumentStoreDamagedError(DOC_STORE_PATH);
-  const aside = await setAside(DOC_STORE_PATH);
+  const aside = main.state === "damaged" ? await setAside(DOC_STORE_PATH) : null;
   await writeAtomic(DOC_STORE_PATH, JSON.stringify(backup.store, null, 2));
-  console.warn(`[documents] ${DOC_STORE_PATH} was damaged; recovered ${Object.keys(backup.store).length} record(s) from the backup. The damaged file is ${aside}`);
+  const problem = aside ? `was damaged (kept as ${aside})` : "was missing";
+  console.warn(`[documents] ${DOC_STORE_PATH} ${problem}; recovered ${Object.keys(backup.store).length} record(s) from the backup.`);
   return backup.store;
 }
 
@@ -77,7 +78,7 @@ async function readStore(): Promise<StoreShape> {
 async function readOnly(): Promise<StoreShape> {
   const main = await load(DOC_STORE_PATH);
   if (main.state === "ok") return main.store;
-  return main.state === "missing" ? {} : serialize(readStore);
+  return serialize(readStore);
 }
 
 /** Copies a damaged file next to itself, so it can still be looked at. Returns the copy's path. */

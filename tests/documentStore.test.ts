@@ -58,6 +58,24 @@ describe("document store", () => {
     expect(Object.keys(JSON.parse(await fs.readFile(file, "utf8")))).toEqual(["a", "b"]);
   });
 
+  test("a missing file is restored from the backup, for reads and writes", async () => {
+    await store.addDocument(record("a"));
+    await fs.rm(file);
+    expect(await Promise.all([ids(), ids()])).toEqual([["a"], ["a"]]);
+    expect(await setAside()).toEqual([]);
+    await fs.rm(file);
+    await store.addDocument(record("b"));
+    expect(await ids()).toEqual(["a", "b"]);
+  });
+
+  test("a missing file with a damaged backup is an error, not an empty list", async () => {
+    await store.addDocument(record("a"));
+    await fs.rm(file);
+    await fs.writeFile(`${file}.bak`, "");
+    await expect(ids()).rejects.toMatchObject({ name: "DocumentStoreDamagedError" });
+    await expect(store.addDocument(record("b"))).rejects.toMatchObject({ name: "DocumentStoreDamagedError" });
+  });
+
   test("a write to a damaged file keeps the recovered records", async () => {
     await store.addDocument(record("a"));
     await fs.writeFile(file, "");
