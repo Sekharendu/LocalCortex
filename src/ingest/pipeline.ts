@@ -4,11 +4,11 @@ import { DocumentReadError } from "../errors.js";
 import { removeFailedIngest } from "./cleanup.js";
 import { loadDocument } from "./loader.js";
 import {
+  chunkHeadings,
   chunkText,
   contextHeader,
   documentTitle,
   hasHeadingStructure,
-  headingsAt,
   type ChunkStrategy,
 } from "./chunker.js";
 import { embedBatch } from "../retrieval/embedder.js";
@@ -147,17 +147,12 @@ export async function ingestDocument(
     for (const [p, doc] of loadResult.documents.entries()) {
       const text = pageTexts[p];
       const pageChunks = await chunkText(text, strategy, chunkOptions);
-      let from = 0;
-      for (const c of pageChunks) {
-        let section: string | undefined;
-        if (contextHeaders) {
-          const at = text.indexOf(c.text, from);
-          if (at >= 0) from = at + 1;
-          section = contextHeader(title, headingsAt(text, at >= 0 ? at : from, carry));
-        }
+      const found = contextHeaders ? chunkHeadings(text, pageChunks.map((c) => c.text), carry) : null;
+      for (const [i, c] of pageChunks.entries()) {
+        const section = found ? contextHeader(title, found.headings[i]) : undefined;
         chunks.push({ text: c.text, chunkIndex: globalIndex++, page: doc.metadata.page, section });
       }
-      carry = headingsAt(text, text.length, carry);
+      carry = found?.carry ?? carry;
     }
   } catch (e) {
     return {

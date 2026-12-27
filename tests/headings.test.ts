@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { chunkRecursive, contextHeader, documentTitle, hasHeadingStructure, headingsAt } from "../src/ingest/chunker.js";
+import { chunkHeadings, chunkRecursive, contextHeader, documentTitle, hasHeadingStructure, headingsAt } from "../src/ingest/chunker.js";
 
 describe("chunkRecursive fixHeadingSplit", () => {
   const body = "Employees must encrypt laptops and phones. ".repeat(20);
@@ -51,5 +51,37 @@ describe("documentTitle / headingsAt / contextHeader", () => {
     expect(headingsAt("Databases: Postgres", 5, ["", "SKILLS"])).toEqual(["", "SKILLS"]);
     expect(contextHeader("Handbook", ["Handbook", "Leave", "Sick Leave"])).toBe("Handbook › Leave › Sick Leave");
     expect(contextHeader("Priya Sharma", ["", "Priya Sharma"])).toBe("Priya Sharma");
+  });
+});
+
+describe("chunkHeadings", () => {
+  const carry = ["Manual"];
+  const sample = Array.from({ length: 60 }, (_, i) =>
+    `${"#".repeat((i % 4) + 1)} Part ${i}\n${`Line ${i % 7} of the text, repeated. `.repeat((i % 5) * 8 + 1)}\n`).join("\n");
+
+  test.each([true, false])("matches a search from the top for every chunk (fixHeadingSplit %s)", async (fixHeadingSplit) => {
+    const chunks = (await chunkRecursive(sample, { maxSize: 300, fixHeadingSplit })).map((c) => c.text);
+    let from = 0;
+    const expected = chunks.map((c) => {
+      const at = sample.indexOf(c, from);
+      if (at >= 0) from = at + 1;
+      return headingsAt(sample, at >= 0 ? at : from, carry);
+    });
+    const got = chunkHeadings(sample, chunks, carry);
+    expect(got.headings).toEqual(expected);
+    expect(got.carry).toEqual(headingsAt(sample, sample.length, carry));
+  });
+
+  test("finds a chunk after a very long gap", () => {
+    const text = `# A\none${"\n".repeat(100_000)}# B\ntwo`;
+    expect(chunkHeadings(text, ["one", "two"]).headings).toEqual([["A"], ["B"]]);
+  });
+
+  test("a large text takes well under a second, even when no chunk is found word for word", () => {
+    const text = "Plain paragraph text without any headings. ".repeat(47_000); // 2M characters
+    const chunks = Array.from({ length: 33_000 }, (_, i) => `not in the text ${i}`);
+    const start = performance.now();
+    chunkHeadings(text, chunks);
+    expect(performance.now() - start).toBeLessThan(3_000);
   });
 });

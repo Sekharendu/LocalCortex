@@ -3,6 +3,7 @@ import path from "node:path";
 import { getDocument, GlobalWorkerOptions } from "pdfjs-dist/legacy/build/pdf.mjs";
 import type { TextItem } from "pdfjs-dist/types/src/display/api.js";
 import { Document } from "@langchain/core/documents";
+import { ingestConfig } from "../config.js";
 import { DocumentReadError, UnsupportedFileTypeError } from "../errors.js";
 import { docxToHtml } from "./docx.js";
 import type { LoadResult, LoadedDocument, LoadedMetadata } from "../types.js";
@@ -138,6 +139,18 @@ export function htmlToMarkdown(html: string): string {
     .trim();
 }
 
+/** A character takes at most this many bytes per UTF-16 unit, in every encoding read here. */
+const MAX_BYTES_PER_CHAR = 3;
+/** Word's HTML is mostly tags; past this many times the text limit it isn't worth cleaning up. */
+const MAX_HTML_PER_CHAR = 10;
+
+/** Throws when a file has more text than can be indexed in reasonable time (MAX_DOCUMENT_CHARS). */
+function checkLength(length: number, limit = ingestConfig.maxDocumentChars): void {
+  if (length <= limit) return;
+  const max = ingestConfig.maxDocumentChars.toLocaleString("en-US");
+  throw new DocumentReadError(`This file has too much text (the limit is ${max} characters). Split it into smaller files.`);
+}
+
 /** File extensions loadDocument can read. The upload route rejects anything else up front. */
 export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".pdf", ".docx"] as const;
 
@@ -157,7 +170,9 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
 
   if (ext === ".txt" || ext === ".md") {
     try {
+      checkLength((await fs.stat(filePath)).size, ingestConfig.maxDocumentChars * MAX_BYTES_PER_CHAR);
       const text = decodeText(await fs.readFile(filePath));
+      checkLength(text.length);
       const documents = [makeDoc(text, { source })];
       return { text, documents, source };
     } catch (e) {
@@ -167,7 +182,10 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
   }
 
   if (ext === ".docx") {
-    const text = htmlToMarkdown(await docxToHtml(filePath));
+    const html = await docxToHtml(filePath);
+    checkLength(html.length, ingestConfig.maxDocumentChars * MAX_HTML_PER_CHAR);
+    const text = htmlToMarkdown(html);
+    checkLength(text.length);
     return { text, documents: [makeDoc(text, { source })], source };
   }
 
@@ -181,16 +199,20 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
       const pages = doc.numPages;
       const documents: LoadedDocument[] = [];
       const pageTexts: string[] = [];
+      let length = 0;
       for (let i = 1; i <= pages; i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
         const pageText = pageTextFromItems(content.items.filter(isTextItem));
+        length += pageText.length;
+        checkLength(length);
         pageTexts.push(pageText);
         documents.push(makeDoc(pageText, { source, page: i }));
       }
       const text = pageTexts.join("\n");
       return { text, pages, documents, source };
     } catch (e) {
+      if (e instanceof DocumentReadError) throw e;
       throw new DocumentReadError("The PDF could not be read. It may be damaged or password-protected.", { cause: e });
     } finally {
       // Also after an error: the reader keeps the whole file in memory until it's closed.

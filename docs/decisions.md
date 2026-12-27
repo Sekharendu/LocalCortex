@@ -534,3 +534,12 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 **Decision:** This changes the 2026-12-26 rule that a missing `documents.json` means "no documents yet". If its `.bak` copy exists, the list is restored from it. Only when both are missing is it a new install.
 
 **Why:** When the file went missing, the app showed an empty library although a good copy sat next to it.
+
+## 2026-12-28 — One file holds at most 2,000,000 characters
+
+**Decision:** A longer file gets a 422 that asks the user to split it. `MAX_DOCUMENT_CHARS` changes the limit.
+
+**Why:** Indexing takes about 45 seconds per 100 KB on a CPU, so a file at the limit already takes roughly 15 minutes. The slow heading search that froze the API was fixed separately; the limit is for indexing time.
+
+**Alternatives:**
+- **Rely on `MAX_INGEST_BYTES`.** Not enough: 50 MB of plain text would take hours to index.

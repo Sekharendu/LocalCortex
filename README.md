@@ -218,6 +218,7 @@ The defaults work as they are. These are the settings you're most likely to chan
 | `RETRIEVE_MODE` | `hybrid` | `hybrid` (meaning + keywords) or `dense` (meaning only) |
 | `RETRIEVE_SCORE_THRESHOLD` | `0.63` | How relevant a passage must be before anything is sent |
 | `MAX_INGEST_BYTES` | `52428800` | Upload size limit (50 MB) |
+| `MAX_DOCUMENT_CHARS` | `2000000` | Most text one file may hold; a longer file is refused with a request to split it |
 
 The Docker app only passes through the variables listed under `api` in `docker-compose.yml`. To set another one there, add it to that list.
 

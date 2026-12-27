@@ -205,17 +205,62 @@ export function hasHeadingStructure(text: string): boolean {
   return (matches?.length ?? 0) >= 2;
 }
 
+/**
+ * Reads the heading stack (by markdown level) at growing offsets, continuing from `carry`.
+ * One pass over the text however many offsets are asked for; an offset must not be smaller
+ * than the one before it.
+ */
+function headingReader(text: string, carry: string[] = []): (offset: number) => string[] {
+  const stack = [...carry];
+  const headings = text.matchAll(/^(#{1,6})\s+(.+)$/gm);
+  let next = headings.next();
+  return (offset) => {
+    for (; !next.done && next.value.index <= offset; next = headings.next()) {
+      const [, marks, heading] = next.value;
+      const above = marks.length - 1;
+      stack.length = Math.min(stack.length, above);
+      while (stack.length < above) stack.push("");
+      stack.push(heading.trim());
+    }
+    return [...stack];
+  };
+}
+
 /** Heading stack (by markdown level) in effect at `offset`, continuing from `carry`. */
 export function headingsAt(text: string, offset: number, carry: string[] = []): string[] {
-  const stack = [...carry];
-  for (const m of text.matchAll(/^(#{1,6})\s+(.+)$/gm)) {
-    if (m.index > offset) break;
-    const level = m[1].length;
-    stack.length = Math.min(stack.length, level - 1);
-    while (stack.length < level - 1) stack.push("");
-    stack.push(m[2].trim());
-  }
-  return stack;
+  return headingReader(text, carry)(offset);
+}
+
+/** How far past the last found chunk the next one is looked for first. */
+const CHUNK_SEARCH_WINDOW = 20_000;
+/** Searches to the end of the text are allowed for this many text lengths in total. */
+const MAX_FULL_SEARCHES = 20;
+
+/**
+ * The heading stack for each chunk of `text`, in order, and the one at its end (the next
+ * page's `carry`). Linear in the text: a chunk that isn't in it word for word (a heading
+ * joined to its body) must not cost a scan of the whole rest every time.
+ */
+export function chunkHeadings(
+  text: string,
+  chunks: string[],
+  carry: string[] = [],
+): { headings: string[][]; carry: string[] } {
+  const at = headingReader(text, carry);
+  let from = 0;
+  let budget = text.length * MAX_FULL_SEARCHES;
+  const headings = chunks.map((chunk) => {
+    const near = text.slice(from, from + chunk.length + CHUNK_SEARCH_WINDOW).indexOf(chunk);
+    let start = near >= 0 ? from + near : -1;
+    if (start < 0 && budget > 0) {
+      budget -= text.length - from;
+      start = text.indexOf(chunk, from);
+    }
+    const found = at(start >= 0 ? start : from);
+    if (start >= 0) from = start + 1;
+    return found;
+  });
+  return { headings, carry: at(text.length) };
 }
 
 /** "Title › Section › Subsection", skipping empty levels and the title repeated as a heading. */

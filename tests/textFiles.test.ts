@@ -34,6 +34,12 @@ describe("text file encodings", () => {
     // é = E9, “ = 93, ” = 94, € = 80
     expect(await load(Buffer.from([0x43, 0x61, 0x66, 0xe9, 0x20, 0x93, 0x61, 0x94, 0x20, 0x80, 0x35]))).toBe("Café “a” €5");
   });
+  test.each([["just over", 2_000_001], ["far over", 7_000_000]])("text %s the limit is refused", async (_name, length) => {
+    await expect(load(Buffer.alloc(length, "word "))).rejects.toThrow(/too much text.*2,000,000.*Split/);
+  });
+  test("text at the limit is read", async () => {
+    expect(await load(Buffer.alloc(2_000_000, "word "))).toHaveLength(2_000_000);
+  });
   test.each([
     ["an image", Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 1, 0, 0xff, 0xfe, 3])],
     ["bytes with many control characters", Buffer.from(Array.from({ length: 256 }, (_, i) => (i * 37 + 1) % 255 + 1))],

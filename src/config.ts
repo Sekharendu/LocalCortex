@@ -75,6 +75,9 @@ export const ingestConfig = {
   // force it on/off for every document regardless of structure. Changes what gets
   // embedded, so existing collections need re-ingesting after a change here.
   contextHeaders: (process.env.INGEST_CONTEXT_HEADERS ?? "auto") as "auto" | "1" | "0",
+  // Longest text a file may hold. Indexing takes about 45 s per 100,000 characters on a CPU,
+  // so a file at the limit takes roughly 15 minutes.
+  maxDocumentChars: Number(process.env.MAX_DOCUMENT_CHARS ?? 2_000_000),
 };
 
 export const embedConfig = {
