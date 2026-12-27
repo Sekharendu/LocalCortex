@@ -1,7 +1,35 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test, expect } from "vitest";
 import { loadDocument, isSupportedFile, pageTextFromItems, htmlToMarkdown } from "../src/ingest/loader.js";
 import { hasHeadingStructure } from "../src/ingest/chunker.js";
 import { UnsupportedFileTypeError } from "../src/errors.js";
+
+/** A minimal PDF, one page per entry; "" is a page with nothing on it, like a scanned one. */
+function pdfWithPages(pages: string[]): string {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ...pages.flatMap((text, i) => {
+      const ops = text ? `BT /F1 24 Tf 72 700 Td (${text}) Tj ET` : "";
+      return [
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${5 + i * 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`,
+        `<< /Length ${ops.length} >>\nstream\n${ops}\nendstream`,
+      ];
+    }),
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xref = pdf.length;
+  const rows = offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("");
+  return `${pdf}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${rows}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+}
 
 describe("loadDocument", () => {
   test("reads a .txt file and returns one document", async () => {
@@ -23,6 +51,18 @@ describe("loadDocument", () => {
     expect(result.documents[1].metadata.page).toBe(2);
     expect(result.documents[0].pageContent).toContain("Page one");
     expect(result.documents[1].pageContent).toContain("Page two");
+  });
+
+  test("counts the PDF pages that had no text", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "lc-pdf-"));
+    try {
+      const file = join(dir, "scan.pdf");
+      await writeFile(file, pdfWithPages(["Page one", "", "Page three", ""]), "latin1");
+      expect(await loadDocument(file)).toMatchObject({ pages: 4, unreadablePages: 2 });
+      expect((await loadDocument("data/sample.pdf")).unreadablePages).toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   test("throws UnsupportedFileTypeError for unknown extensions", async () => {

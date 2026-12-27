@@ -180,13 +180,20 @@ export async function listDocuments(spaceId: string): Promise<DocumentRecord[]> 
   return (await request<{ documents: DocumentRecord[] }>(`/spaces/${encodeURIComponent(spaceId)}/documents`)).documents;
 }
 
+export interface UploadResult {
+  documentId: string;
+  chunkCount: number;
+  /** Only when some pages of a PDF had no text to index. */
+  unreadablePages?: { count: number; total: number };
+}
+
 /** Uploads and indexes one file. Resolves when indexing is done, which can take a while. */
-export async function uploadDocument(spaceId: string, file: File): Promise<{ documentId: string; chunkCount: number }> {
+export async function uploadDocument(spaceId: string, file: File): Promise<UploadResult> {
   const form = new FormData();
   form.append("file", file);
   const res = await apiFetch(`/spaces/${encodeURIComponent(spaceId)}/ingest`, { method: "POST", body: form });
   if (!res.ok) throw await errorFrom(res);
-  return (await res.json()) as { documentId: string; chunkCount: number };
+  return (await res.json()) as UploadResult;
 }
 
 export async function deleteDocument(id: string): Promise<void> {

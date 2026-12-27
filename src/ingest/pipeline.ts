@@ -51,7 +51,13 @@ export interface IngestOptions {
 }
 
 export type IngestResult =
-  | { success: true; documentId: string; chunkCount: number }
+  | {
+      success: true;
+      documentId: string;
+      chunkCount: number;
+      /** Set only when some pages of a PDF had no text to index. */
+      unreadablePages?: { count: number; total: number };
+    }
   | {
       success: false;
       documentId: string;
@@ -242,5 +248,11 @@ export async function ingestDocument(
   }
   log(`persisted document record (id=${documentId})`);
 
-  return { success: true, documentId, chunkCount: chunks.length };
+  const { pages, unreadablePages } = loadResult;
+  return {
+    success: true,
+    documentId,
+    chunkCount: chunks.length,
+    ...(pages && unreadablePages ? { unreadablePages: { count: unreadablePages, total: pages } } : {}),
+  };
 }

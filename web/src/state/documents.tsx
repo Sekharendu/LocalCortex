@@ -14,6 +14,8 @@ export interface Upload {
   status: UploadStatus;
   startedAt?: number;
   chunkCount?: number;
+  /** Set when some pages of a PDF had no text to index. */
+  unreadablePages?: api.UploadResult["unreadablePages"];
   error?: string;
 }
 
@@ -148,9 +150,10 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         uploadsRef.current = uploadsRef.current.map((u) => (u.key === next.key ? { ...u, status: "indexing" } : u));
         patch(next.key, { status: "indexing", startedAt: Date.now() });
         try {
-          const { chunkCount } = await api.uploadDocument(next.spaceId, next.file);
-          patch(next.key, { status: "done", chunkCount });
-          setTimeout(() => dismissUpload(next.key), DONE_VISIBLE_MS);
+          const { chunkCount, unreadablePages } = await api.uploadDocument(next.spaceId, next.file);
+          patch(next.key, { status: "done", chunkCount, unreadablePages });
+          // A warning stays until it is dismissed.
+          if (!unreadablePages) setTimeout(() => dismissUpload(next.key), DONE_VISIBLE_MS);
           if (spaceRef.current === next.spaceId) void refresh();
         } catch (e) {
           patch(next.key, { status: "failed", error: describeUploadError(next.file.name, e) });

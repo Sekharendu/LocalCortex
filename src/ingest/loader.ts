@@ -235,17 +235,19 @@ export async function loadDocument(filePath: string): Promise<LoadResult> {
       const documents: LoadedDocument[] = [];
       const pageTexts: string[] = [];
       let length = 0;
+      let unreadablePages = 0;
       for (let i = 1; i <= pages; i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
         const pageText = pageTextFromItems(content.items.filter(isTextItem));
         length += pageText.length;
         checkLength(length);
+        if (!/[\p{L}\p{N}]/u.test(pageText)) unreadablePages++;
         pageTexts.push(pageText);
         documents.push(makeDoc(pageText, { source, page: i }));
       }
       const text = pageTexts.join("\n");
-      return { text, pages, documents, source };
+      return { text, pages, unreadablePages, documents, source };
     } catch (e) {
       if (e instanceof DocumentReadError) throw e;
       throw new DocumentReadError("The PDF could not be read. It may be damaged or password-protected.", { cause: e });

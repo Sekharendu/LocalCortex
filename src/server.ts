@@ -246,7 +246,11 @@ async function ingestInto(spaceId: string, req: Request, res: Response): Promise
       return;
     }
     await touchSpace(spaceId);
-    res.json({ documentId: result.documentId, chunkCount: result.chunkCount });
+    res.json({
+      documentId: result.documentId,
+      chunkCount: result.chunkCount,
+      ...(result.unreadablePages ? { unreadablePages: result.unreadablePages } : {}),
+    });
   } finally {
     // always clean the temp upload; never let failed ingests leave garbage on disk
     await unlink(req.file.path).catch(() => {});

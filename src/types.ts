@@ -28,6 +28,8 @@ export type LoadedDocument = Document<LoadedMetadata>;
 export interface LoadResult {
   text: string;
   pages?: number;
+  /** PDF pages without a single letter or digit (scans, pictures). */
+  unreadablePages?: number;
   documents: LoadedDocument[];
   source: string;
 }

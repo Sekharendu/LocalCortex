@@ -54,13 +54,16 @@ export function UploadRow({ upload }: { upload: Upload }) {
               Indexing · <Elapsed since={upload.startedAt} />
             </>
           )}
-          {upload.status === "done" && `Indexed · ${chunkLabel(upload.chunkCount ?? 0)}`}
+          {upload.status === "done" &&
+            (upload.unreadablePages
+              ? `Indexed, but ${upload.unreadablePages.count} of ${upload.unreadablePages.total} pages had no readable text`
+              : `Indexed · ${chunkLabel(upload.chunkCount ?? 0)}`)}
           {upload.status === "failed" && upload.error}
         </span>
       </div>
-      {upload.status === "failed" && (
+      {(upload.status === "failed" || upload.unreadablePages) && (
         <div className="doc-actions visible">
-          {!upload.error?.startsWith("Unsupported") && (
+          {upload.status === "failed" && !upload.error?.startsWith("Unsupported") && (
             <button className="icon-btn icon-btn-sm" onClick={() => retryUpload(upload.key)} aria-label={`Retry ${upload.file.name}`} title="Retry">
               <RetryIcon width={15} height={15} />
             </button>
@@ -135,7 +138,7 @@ export function DocumentsPanel({ conversationId }: { conversationId: string | nu
   }
 
   // Finished uploads disappear from the queue on their own; the refreshed list already has them.
-  const activeUploads = uploads.filter((u) => u.status !== "done" || !documents.some((d) => sameName(d.source) === sameName(u.file.name)));
+  const activeUploads = uploads.filter((u) => u.status !== "done" || u.unreadablePages || !documents.some((d) => sameName(d.source) === sameName(u.file.name)));
   const count = documents.length;
 
   return (
