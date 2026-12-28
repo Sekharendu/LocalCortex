@@ -7,7 +7,7 @@ import pg from "pg";
 import { DATABASE_URL } from "../../src/db.js";
 import { hasModel } from "../../src/retrieval/ollamaModels.js";
 
-const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
+const QDRANT_URL = process.env.QDRANT_URL!;
 const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434";
 
 async function reachable(url: string): Promise<boolean> {

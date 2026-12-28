@@ -159,6 +159,29 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  # ---- Throwaway services for `pnpm test`: `docker compose --profile test up -d qdrant-test postgres-test` ----
+  # On their own ports and in memory only, so the tests never touch the app's data and leave
+  # nothing behind once these containers are removed.
+  qdrant-test:
+    image: qdrant/qdrant:v1.18.2@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c
+    profiles: [test]
+    ports:
+      - "127.0.0.1:6433:6333"
+    tmpfs:
+      - /qdrant/storage
+
+  postgres-test:
+    image: postgres:17
+    profiles: [test]
+    environment:
+      POSTGRES_USER: localcortex
+      POSTGRES_PASSWORD: localcortex
+      POSTGRES_DB: localcortex_test
+    ports:
+      - "127.0.0.1:5434:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+
 volumes:
   qdrant_data:
   ollama_data:

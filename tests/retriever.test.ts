@@ -6,7 +6,7 @@ import { deleteByDocumentId } from "../src/retrieval/vectorStore.js";
 import { deleteDocument } from "../src/documentStore.js";
 import { stackUp } from "./helpers/stack.js";
 
-const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
+const QDRANT_URL = process.env.QDRANT_URL!;
 const TEST_COLLECTION = `retriever-test-${process.pid}`;
 
 const client = new QdrantClient({ url: QDRANT_URL, checkCompatibility: false });

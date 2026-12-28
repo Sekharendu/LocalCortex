@@ -17,7 +17,7 @@ vi.mock("../src/auth.js", async (load) => ({
   currentUser: () => (TEST_ID_TOKEN ? { id: "rag-test", email: null, accessToken: TEST_ID_TOKEN } : undefined),
 }));
 
-const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
+const QDRANT_URL = process.env.QDRANT_URL!;
 const TEST_COLLECTION = `rag-test-${process.pid}`;
 
 const client = new QdrantClient({ url: QDRANT_URL, checkCompatibility: false });

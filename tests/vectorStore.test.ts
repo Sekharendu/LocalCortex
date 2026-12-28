@@ -14,7 +14,7 @@ import { sparseVectorFor } from "../src/retrieval/sparse.js";
 import { qdrantUp } from "./helpers/stack.js";
 import { randomUUID } from "node:crypto";
 
-const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
+const QDRANT_URL = process.env.QDRANT_URL!;
 const TEST_COLLECTION = `test-vectorstore-${process.pid}`;
 const DIM = Number(process.env.OLLAMA_EMBED_DIM ?? 768);
 const EMPTY_SPARSE = { indices: [], values: [] };

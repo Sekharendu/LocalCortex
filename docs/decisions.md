@@ -566,3 +566,12 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 
 **Alternatives:**
 - **Summarise the whole Space.** Not done: the text of many files doesn't fit in one answer's context.
+
+## 2026-12-28 — Tests use their own Qdrant and Postgres
+
+**Decision:** `pnpm test` connects to separate services (compose profile `test`, ports 6433 and 5434, nothing kept on disk) and refuses to run against the app's addresses. `TEST_QDRANT_URL` and `TEST_DATABASE_URL` change them; `QDRANT_URL` and `DATABASE_URL` are ignored.
+
+**Why:** The tests ran against the app's own data, and an interrupted run could leave test collections and chats in it.
+
+**Alternatives:**
+- **Keep the shared services and clean up after each test.** Rejected: a run that crashes never reaches its clean-up.

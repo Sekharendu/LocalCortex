@@ -273,11 +273,14 @@ Changing the embedding model, its prefixes or `INGEST_CONTEXT_HEADERS` changes t
 ## Development
 
 ```bash
+docker compose --profile test up -d qdrant-test postgres-test   # throwaway services for the tests
 pnpm test                  # tests that need a service skip when it's down
 pnpm run typecheck         # API
 pnpm typecheck:web         # chat UI
 pnpm build && pnpm start   # run the API from dist/
 ```
+
+The tests never use the app's Qdrant or Postgres. They use the test services on ports 6433 and 5434, or the ones in `TEST_QDRANT_URL` and `TEST_DATABASE_URL`, and refuse to run if those are the app's.
 
 <details>
 <summary><b>Evaluation scripts</b></summary>

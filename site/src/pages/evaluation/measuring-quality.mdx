@@ -41,7 +41,7 @@ Smaller runs were graded by hand: the 100-question model swap (`eval/model-swap-
 
 ## Automated tests
 
-`pnpm test` runs the unit tests. Tests that need Ollama, Qdrant or Postgres skip themselves when those aren't running, so the suite also passes offline.
+`pnpm test` runs the unit tests. Tests that need Ollama, Qdrant or Postgres skip themselves when those aren't running, so the suite also passes offline. They use a Qdrant and a Postgres of their own (`docker compose --profile test up -d qdrant-test postgres-test`), never the ones that hold your data.
 
 ## V1 (historical): local llama3
 

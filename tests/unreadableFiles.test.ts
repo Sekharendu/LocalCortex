@@ -2,7 +2,13 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ingestDocument } from "../src/ingest/pipeline.js";
+
+// Nothing here should get as far as being stored; if it does, it must not reach a real store.
+const ensureCollection = vi.fn();
+const upsertChunks = vi.fn();
+vi.mock("../src/retrieval/vectorStore.js", () => ({ ensureCollection, upsertChunks, deleteByDocumentId: vi.fn() }));
+
+const { ingestDocument } = await import("../src/ingest/pipeline.js");
 
 let dir: string;
 beforeAll(async () => {
@@ -10,6 +16,8 @@ beforeAll(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterAll(async () => {
+  expect(ensureCollection).not.toHaveBeenCalled();
+  expect(upsertChunks).not.toHaveBeenCalled();
   vi.restoreAllMocks();
   await rm(dir, { recursive: true, force: true });
 });

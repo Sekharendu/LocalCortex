@@ -6,7 +6,7 @@ import { searchSimilar, deleteByDocumentId, countByDocumentId } from "../src/ret
 import { deleteDocument, getDocument } from "../src/documentStore.js";
 import { stackUp } from "./helpers/stack.js";
 
-const QDRANT_URL = process.env.QDRANT_URL ?? "http://localhost:6333";
+const QDRANT_URL = process.env.QDRANT_URL!;
 const TEST_COLLECTION = `pipeline-test-${process.pid}`;
 
 const client = new QdrantClient({ url: QDRANT_URL, checkCompatibility: false });
