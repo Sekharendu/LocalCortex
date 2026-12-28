@@ -287,4 +287,20 @@ describe("a Space with many documents that share a title", () => {
     expect(decideSummary("a.md (copy 2)", list, docs)).toMatchObject({ doc: { documentId: "2" } });
     expect(decideSummary("a.md", list, docs)).toMatchObject({ doc: { documentId: "1" } });
   });
+
+  test.each([
+    "Summarise the uploaded files",
+    "Summarise my uploads",
+    "Give me a summary of all the documents I uploaded",
+    "Summarise the files I've uploaded so far",
+    "Summarise everything I uploaded",
+    "Summarise all uploaded documents in this space, please",
+    "Summarise my uploaded files in 3 bullet points",
+  ])("%s means every document", (question) => {
+    expect(asked(question)).toBe(asked("Summarise this space"));
+    expect(decideSummary(question, [], [space[0]!])).toMatchObject({ kind: "summary" });
+  });
+  test.each(["Summarise the rules for uploaded files", "Summarise the upload limits"])("%s stays an ordinary question", (question) => {
+    expect(decideSummary(question, [], space)).toBeNull();
+  });
 });

@@ -417,15 +417,25 @@ export type SummaryPlan =
   | { kind: "message"; text: string }
   | { kind: "summary"; doc: AvailableDocument };
 
-/** "give me a recap of HOW MANY vacation days I get": a question, not a document. */
-// "summarise everything", "a summary of all my documents", "summarise this Space please"
-const EVERY_DOCUMENT =
-  /\b(?:everything|(?:all|each|every)(?:\s+of)?(?:\s+(?:the|my|our|these|those))?\s+(?:documents?|docs?|files?|papers?|uploads?)|(?:this|the|my|our|entire|whole)\s+space)(?:\s+in\s+(?:this|the|my)\s+space)?(?:,?\s+(?:please|pls|briefly|for me))*\s*[.?!]*$/i;
+const FILES = String.raw`(?:documents?|docs?|files?|papers?|uploads?)`;
+const ADDED = String.raw`(?:uploaded|added|attached)`;
+const I_ADDED = String.raw`(?:(?:that\s+)?(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?${ADDED})`;
+// "summarise everything", "a summary of all my documents", "summarise this Space please",
+// "the uploaded files", "my uploads", "the documents I uploaded"
+const EVERY_DOCUMENT = new RegExp(
+  String.raw`\b(?:everything(?:\s+${I_ADDED})?` +
+    String.raw`|(?:all|each|every)(?:\s+of)?(?:\s+(?:the|my|our|these|those))?(?:\s+${ADDED})?\s+${FILES}(?:\s+${I_ADDED})?` +
+    String.raw`|(?:summari[sz]e|sum up|recap|${NOUN}\s+(?:of|for))\s+(?:(?:the|my|our|these|those)\s+)?(?:${ADDED}\s+${FILES}(?:\s+${I_ADDED})?|${FILES}\s+${I_ADDED}|uploads)` +
+    String.raw`|(?:this|the|my|our|entire|whole)\s+space)` +
+    String.raw`(?:\s+(?:so far|here|(?:in|to)\s+(?:this|the|my)\s+space))*(?:,?\s+(?:please|pls|briefly|for me))*\s*[.?!]*$`,
+  "i",
+);
 const ONE_AT_A_TIME = "I can summarise one document at a time.";
 // The request says it means a document, not a topic: a quoted name, a file name, or "the Pfizer report".
 const QUOTED_OR_FILE = /["“”]|\.(?:pdf|docx|md|txt)\b/i;
 const DOCUMENT_NOUN = /\b(?:report|paper|document|doc|file|pdf|docx)\b/i;
 
+/** "give me a recap of HOW MANY vacation days I get": a question, not a document. */
 const EMBEDDED_QUESTION = /\b(?:how|when|whether|who|where|why|which|what)\b/i;
 
 /** Pure decision given the documents; planSummary adds the lookups. */
