@@ -49,6 +49,8 @@ function documentReferences(question: string): { quoted: string[]; guessed: stri
 }
 
 const isFileName = (reference: string) => /\.(?:pdf|docx|md|txt)$/i.test(reference);
+/** Any file name at all, including ones the grammar can't read ("Q3 (final).md"). */
+const mentionsFile = (question: string) => /\.(?:pdf|docx|md|txt)\b/i.test(question);
 const fileName = (source: string) => source.split(/[\\/]/).pop() ?? source;
 
 /** Unquoted file names with spaces ("my notes.txt"), which the grammar above only sees
@@ -125,11 +127,14 @@ function versionTokens(text: string): string[] {
     .map(m => m[2] ? `date:${m[2]}` : `version:${m[1]}`);
 }
 
+/** The versions a question asks of `ref`. A version inside a title is one ("BERT Report
+ * version 2"), but in a file name it is only part of the name: "report v2.md" is that
+ * file, and only "report v2.md version 3" asks for a version. */
 function referenceVersions(question: string, ref: string): string[] {
   const index = question.indexOf(ref);
   const suffix = question.slice(index + ref.length).replace(/^["”]/, "");
   const attachment = suffix.match(/^\s*(?:(?:[,;(]\s*)?(?:version|revision|rev\.?|v|effective(?:\s+date)?)\s*[:=]?\s*\d[\d.\-]*\)?\s*)*/i)?.[0] ?? "";
-  return versionTokens(ref + " " + attachment);
+  return versionTokens(isFileName(ref) ? attachment : ref + " " + attachment);
 }
 
 /** Complete leading title lines only. Text under another title cannot supply an
@@ -181,7 +186,7 @@ function candidateVersions(header: ChunkPayload, titleEnd: number | undefined): 
 
 export function resolveFromHeaders(question: string, headers: ChunkPayload[]): DocumentScope {
   const { quoted, guessed } = documentReferences(question);
-  if (!quoted.length && !guessed.length) return { status: "unrestricted", references: [] };
+  if (!quoted.length && !guessed.length && !mentionsFile(question)) return { status: "unrestricted", references: [] };
   const spaced = spacedFileNames(question, headers).filter(name => !quoted.some(ref => ref.includes(name)));
   const named = [...quoted, ...spaced, ...guessed.filter(ref => !spaced.some(name => name.endsWith(ref)))]
     .map(reference => ({ reference, matches: identityMatches(reference, headers) }));
@@ -228,7 +233,10 @@ interface IdentityMatch {
 function identityMatches(reference: string, headers: ChunkPayload[]): IdentityMatch[] {
   const byName = isFileName(reference);
   const needle = normalizeIdentity(reference);
-  return headers.flatMap(header => {
+  const typed = (header: ChunkPayload) => fileName(header.source).toLowerCase() === reference.toLowerCase();
+  // "q3 final v2.md" and "q3_final-v2.md" normalize alike: the one typed as is wins.
+  const pool = byName && headers.some(typed) ? headers.filter(typed) : headers;
+  return pool.flatMap(header => {
     const sourceMatch = normalizeIdentity(fileName(header.source)) === needle;
     // Only the title/header prefix, never body evidence or annotation IDs. Wrapped
     // title lines and Unicode punctuation normalize identically to user text.
@@ -247,7 +255,7 @@ export function missingFileReply(scope: DocumentScope): string | null {
 }
 
 export async function resolveDocumentScope(question: string, collection: string, spaceId?: string): Promise<DocumentScope> {
-  if (!explicitReferences(question).length) return { status: "unrestricted", references: [] };
+  if (!explicitReferences(question).length && !mentionsFile(question)) return { status: "unrestricted", references: [] };
   try {
     return resolveFromHeaders(question, await documentHeaders(collection, spaceId));
   } catch (e) {

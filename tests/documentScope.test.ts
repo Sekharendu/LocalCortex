@@ -79,7 +79,7 @@ describe("literal document identity", () => {
   expect(resolveFromHeaders(`In ${source}, what is the retention?`,[notes,{...notes,documentId:"duplicate"}]).documentIds).toEqual(["notes","duplicate"]);
   expect(resolveFromHeaders("In unknown.txt, how long?",[notes]).status).toBe("unrestricted");
   expect(resolveFromHeaders('In "unknown.txt", how long?',[notes]).status).toBe("missing");
-  expect(resolveFromHeaders('file "notes-v1.txt": how long?',[{...notes,source:"notes-v1.txt"}]).documentIds).toEqual([]);
+  expect(resolveFromHeaders('file "notes-v1.txt": how long?',[{...notes,source:"notes-v1.txt"}]).documentIds).toEqual(["notes"]);
  });
  test("a conflicting requested revision survives subsequent referring user turns", () => {
   const prior='document "AsterLab Retention Bulletin" version 1: how long?';
@@ -135,5 +135,32 @@ describe("scope on every candidate path", () => {
  test("unavailable explicit scope short-circuits embedding and search", async () => {
   expect(await retrieve('paper "Missing"',{documentScope:{status:"missing",references:["Missing"],documentIds:[]}})).toEqual([]);
   expect(mocks.embed).not.toHaveBeenCalled();
+ });
+});
+
+describe("file names that contain a version", () => {
+ const file = (id: string, source: string, text = "revenue was 4.2 million in the third quarter."): ChunkPayload => ({ documentId: id, source, text, chunkIndex: 0 });
+ test.each([
+  "q3.final v2.md", "report v2.md", "q3 final v2.md", "q3_final-v2.md", "v1.0 notes.txt",
+  "q3.final.md", "budget 1.2.txt", "Q3 (final).md",
+ ])("%s is found by its exact name, quoted or not", name => {
+  const rows = [file("a", name), file("b", "other.md")];
+  for (const question of [`What does ${name} say about revenue?`, `What does "${name}" say about revenue?`]) {
+   expect(resolveFromHeaders(question, rows)).toMatchObject({ status: "resolved", documentIds: ["a"], match: "exact" });
+  }
+ });
+ test("names that differ only in punctuation stay separate files", () => {
+  const rows = [file("a", "q3.final v2.md"), file("b", "q3 final v2.md"), file("c", "q3_final-v2.md")];
+  for (const row of rows) expect(resolveFromHeaders(`What does ${row.source} say?`, rows).documentIds).toEqual([row.documentId]);
+ });
+ test("two versions named in one question are both searched", () => {
+  const rows = [file("a", "report v1.md"), file("b", "report v2.md")];
+  expect(resolveFromHeaders("Compare report v1.md and report v2.md", rows).documentIds!.sort()).toEqual(["a", "b"]);
+ });
+ test("a version asked for after the name is still checked", () => {
+  const rows = [file("a", "report.md", "Quarterly Report\nVersion 1\nRevenue is up.")];
+  expect(resolveFromHeaders("What does report.md version 2 say?", rows).status).toBe("missing");
+  expect(resolveFromHeaders("What does report.md version 1 say?", rows).documentIds).toEqual(["a"]);
+  expect(resolveFromHeaders("What does report v2.md version 3 say?", [file("a", "report v2.md")]).status).toBe("missing");
  });
 });
