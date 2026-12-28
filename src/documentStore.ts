@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { readTextFile, replaceFile } from "./atomicFile.js";
 import path from "node:path";
 import { DocumentStoreDamagedError } from "./errors.js";
 
@@ -44,7 +45,7 @@ type Loaded = { state: "ok"; store: StoreShape } | { state: "missing" } | { stat
 async function load(file: string): Promise<Loaded> {
   let raw: string;
   try {
-    raw = await fs.readFile(file, "utf8");
+    raw = await readTextFile(file);
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { state: "missing" };
     throw e;
@@ -98,7 +99,7 @@ async function writeAtomic(file: string, content: string): Promise<void> {
   } finally {
     await handle.close();
   }
-  await fs.rename(tmp, file);
+  await replaceFile(tmp, file);
 }
 
 async function writeStoreAtomic(data: StoreShape): Promise<void> {

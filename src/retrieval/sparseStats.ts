@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
 import path from "node:path";
+import { readTextFile, replaceFile } from "../atomicFile.js";
 import { tokenize } from "./sparse.js";
 
 const SPARSE_STATS_PATH = process.env.SPARSE_STATS_PATH ?? "./data/sparse-stats.json";
@@ -27,9 +27,8 @@ interface SparseStats {
 let writeChain: Promise<unknown> = Promise.resolve();
 
 async function readStats(): Promise<SparseStats> {
-  if (!existsSync(SPARSE_STATS_PATH)) return { totalChunks: 0, totalTokens: 0 };
   try {
-    const raw = await fs.readFile(SPARSE_STATS_PATH, "utf8");
+    const raw = await readTextFile(SPARSE_STATS_PATH);
     if (raw.trim().length === 0) return { totalChunks: 0, totalTokens: 0 };
     const parsed = JSON.parse(raw) as Partial<SparseStats>;
     return {
@@ -37,6 +36,7 @@ async function readStats(): Promise<SparseStats> {
       totalTokens: typeof parsed.totalTokens === "number" ? parsed.totalTokens : 0,
     };
   } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { totalChunks: 0, totalTokens: 0 };
     throw new Error(
       `sparseStats: failed to read ${SPARSE_STATS_PATH}: ${e instanceof Error ? e.message : String(e)}`,
     );
@@ -47,7 +47,7 @@ async function writeStatsAtomic(stats: SparseStats): Promise<void> {
   await fs.mkdir(path.dirname(SPARSE_STATS_PATH), { recursive: true });
   const tmp = `${SPARSE_STATS_PATH}.${process.pid}.tmp`;
   await fs.writeFile(tmp, JSON.stringify(stats, null, 2), "utf8");
-  await fs.rename(tmp, SPARSE_STATS_PATH);
+  await replaceFile(tmp, SPARSE_STATS_PATH);
 }
 
 function serialize<T>(work: () => Promise<T>): Promise<T> {
@@ -65,7 +65,8 @@ function serialize<T>(work: () => Promise<T>): Promise<T> {
  * doesn't divide by zero.
  */
 export async function getAvgDocLength(): Promise<number> {
-  const stats = await readStats();
+  // In the queue, so a read never holds the file open under a write (Windows refuses that).
+  const stats = await serialize(readStats);
   if (stats.totalChunks === 0) return DEFAULT_AVG_DOC_LENGTH;
   return stats.totalTokens / stats.totalChunks;
 }
