@@ -75,9 +75,22 @@ describe("reportFailure", () => {
   test("a file that can't be read keeps its own message", () => {
     expect(report(new DocumentReadError("This PDF is password-protected.")).text).toBe("This PDF is password-protected.");
   });
-  test("the web app still recognises the answer service's errors", () => {
-    const { text } = report(new GenerationError("LocalCortex proxy returned HTTP 502"));
-    expect(friendlyError(`Failed to answer question: ${text}`)).toMatch(/answer service isn't responding/);
+  test.each([
+    ["LocalCortex proxy returned HTTP 503", /isn't responding/, /isn't responding/],
+    ["LocalCortex proxy unreachable", /isn't responding/, /isn't responding/],
+    ["LocalCortex proxy returned HTTP 401 (sign in again)", /sign in again/, /sign in again/],
+    ["LocalCortex proxy returned HTTP 403 (answers need a Google or GitHub sign-in)", /Google or GitHub/, /Google or GitHub/],
+    ["LocalCortex proxy returned HTTP 429 (your 24-hour usage limit is used up; the usage meter shows when)", /24-hour usage limit/, /usage meter/],
+    ["LocalCortex proxy returned HTTP 429 (today's free Cloudflare answer allowance is used up for everyone)", /for everyone/, /for everyone/],
+    ["LocalCortex proxy returned HTTP 429 (Cloudflare is busy; try again shortly)", /busy/, /busy/],
+    ["Cloudflare generation timed out", /too long/, /too long/],
+    ["Cloudflare generation stream ended before completion", /dropped/, /dropped/],
+  ])("%s has no internal words for API clients or in the web app", (raw, api, web) => {
+    const { text, logged } = report(new GenerationError(raw));
+    expect(text).toMatch(api);
+    expect(text).not.toMatch(/proxy|HTTP|Cloudflare/i);
+    expect(friendlyError(`Failed to answer question: ${text}`)).toMatch(web);
+    expect(logged).toContain(raw);
   });
   test("the web app shows a plain message without the API's prefix", () => {
     const { text } = report(new GenerationError("Cloudflare returned no generated text"));

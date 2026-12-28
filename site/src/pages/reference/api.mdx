@@ -474,7 +474,7 @@ X-Citations: [{"source":"handbook.pdf","page":4}]
 You get 15 days of paid vacation per year…
 ```
 
-The search runs before anything is sent, so if Ollama or Qdrant is down you still get a normal `503` JSON error. Once words are streaming the status can't change, so a failure halfway adds a last line `[generation error: …]` to the text.
+Nothing is sent until the answer's first word is ready, so if Ollama, Qdrant or the answer service is down you still get a normal `503` JSON error. Once words are streaming the status can't change, so a failure halfway adds a last line `[generation error: …]` to the text.
 
 #### Responses
 

@@ -86,8 +86,19 @@ export function errorText(err: unknown): string {
   return err instanceof Error ? (err.stack ?? err.message) : String(err);
 }
 
-/** Generation messages that already say what happened; the web app words them further (friendlyError). */
-const CLEAR_GENERATION_ERROR = /^LocalCortex proxy (returned HTTP|unreachable)|needs a signed-in user|timed out|failed while sending or reading|inference error/;
+/** Plain words for the generation errors a user can act on; the first match wins. */
+const GENERATION_MESSAGES: [RegExp, string][] = [
+  [/CLOUDFLARE_PROXY_URL/, "The answer service isn't set up. Check CLOUDFLARE_PROXY_URL in the server's settings, then restart the API."],
+  [/answer allowance is used up/, "Today's free answer allowance is used up for everyone. Answers resume once it frees up, within 24 hours."],
+  // The web app recognises "24-hour usage limit is used up" and points at its usage meter.
+  [/24-hour usage limit is used up/, "Your 24-hour usage limit is used up. It frees up within 24 hours."],
+  [/returned HTTP 429/, "The answer service is busy right now. Try again shortly."],
+  [/returned HTTP 401|needs a signed-in user/, "Your sign-in wasn't accepted. Sign out and sign in again."],
+  [/returned HTTP 403/, "Answers need an account signed in with Google or GitHub."],
+  [/returned HTTP 5\d\d|proxy unreachable|inference error/, "The answer service isn't responding. Try again in a minute."],
+  [/timed out/, "The answer took too long and was stopped. Try again."],
+  [/failed while sending or reading|stream ended/, "The connection dropped while answering. Try again."],
+];
 
 /** What to tell the user about a known failure, or null when it's unexpected. */
 function knownFailure(err: unknown): string | null {
@@ -103,10 +114,7 @@ function knownFailure(err: unknown): string | null {
   if (err instanceof CollectionError) return "The file index (Qdrant) isn't working. Check that Qdrant is running, then try again.";
   if (err instanceof RerankingError) return "The search results couldn't be ranked. Try again.";
   if (err instanceof GenerationError) {
-    if (err.message.includes("CLOUDFLARE_PROXY_URL")) {
-      return "The answer service isn't set up. Check CLOUDFLARE_PROXY_URL in the server's settings, then restart the API.";
-    }
-    return CLEAR_GENERATION_ERROR.test(err.message) ? err.message : "The answer model's reply couldn't be used. Try again.";
+    return GENERATION_MESSAGES.find(([re]) => re.test(err.message))?.[1] ?? "The answer model's reply couldn't be used. Try again.";
   }
   return null;
 }

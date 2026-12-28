@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { extname } from "node:path";
 import { unlink } from "node:fs/promises";
 import { answerQuestion, answerQuestionStream } from "./rag.js";
+import { afterFirstToken } from "./generation/firstToken.js";
 import { ingestDocument } from "./ingest/pipeline.js";
 import { MAX_INGEST_BYTES, removeOldUploads, UPLOAD_DIR } from "./uploads.js";
 import { isSupportedFile, SUPPORTED_EXTENSIONS } from "./ingest/loader.js";
@@ -325,8 +326,8 @@ app.post("/query", route(async (req: Request, res: Response) => {
 
   // Streaming branch -- once we flush headers, status is immutable. Run the
   // retrieval+buildPrompt+citations setup EAGERLY (inside answerQuestionStream's returned
-  // promise) so pre-stream infra failures surface as a normal 503 JSON envelope
-  // before any bytes have been written; a post-setup mid-stream generation failure
+  // promise) and wait for the first token, so a failure before it surfaces as a normal 503
+  // JSON envelope before any bytes have been written; a later generation failure
   // surfaces as a trailing `\n\n[generation error: msg]` footer.
   //
   // Citations are emitted as an `X-Citations` response header rather than a trailing
@@ -336,7 +337,7 @@ app.post("/query", route(async (req: Request, res: Response) => {
   let citations: { source: string; page?: number }[];
   try {
     const setup = await answerQuestionStream(question, opts);
-    tokenStream = setup.tokens;
+    tokenStream = await afterFirstToken(setup.tokens);
     citations = setup.citations;
   } catch (e) {
     if (controller.signal.aborted) return;
@@ -353,11 +354,9 @@ app.post("/query", route(async (req: Request, res: Response) => {
   res.setHeader("X-Citations", headerJson(citations));
   res.flushHeaders();
 
-  let firstToken = true;
   try {
     for await (const token of tokenStream) {
       if (controller.signal.aborted) break;
-      firstToken = false;
       if (!res.write(token)) {
         await drainOrClose(res);
       }
@@ -365,11 +364,6 @@ app.post("/query", route(async (req: Request, res: Response) => {
   } catch (e) {
     if (controller.signal.aborted) return;
     const msg = reportFailure("[answer] /query", e);
-    if (firstToken && !res.headersSent) {
-      // unreachable in practice (headers flushed above) but kept as a defensive guard
-      res.status(503).json({ error: `Failed to answer question: ${msg}` });
-      return;
-    }
     res.write(`\n\n[generation error: ${msg}]`);
   } finally {
     res.end();
@@ -639,6 +633,8 @@ async function answerInChat({ res, conversation, content, model, controller, wan
       model,
       onStep
     }));
+    // Plain text has no error lines, so its headers wait until the answer has really started.
+    if (!wantsNdjson) tokens = await afterFirstToken(tokens);
   } catch (e) {
     if (controller.signal.aborted) {
       await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model }, replaces);
