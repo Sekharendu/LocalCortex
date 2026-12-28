@@ -222,11 +222,7 @@ export type MatchResult =
  */
 export function matchDocuments(question: string, docs: AvailableDocument[]): MatchResult {
   // An exact file name in the request ("what is resume.pdf about?") is the strongest signal.
-  const lower = question.toLowerCase();
-  const exact = docs.filter((d) => {
-    const base = originalName(d).toLowerCase();
-    return /\.(pdf|docx|md|txt)$/.test(base) && new RegExp(String.raw`(^|[^\p{L}\p{N}])${escapeRegExp(base)}($|[^\p{L}\p{N}])`, "u").test(lower);
-  });
+  const exact = documentsNamed(question, docs);
   if (exact.length === 1) return { status: "resolved", doc: exact[0]! };
   if (exact.length > 1) return newestCopy(exact) ?? { status: "ambiguous", candidates: exact };
 
@@ -270,6 +266,21 @@ export function matchDocuments(question: string, docs: AvailableDocument[]): Mat
   const partial = scored.filter((s) => s.covered > 0).sort((a, b) => b.covered - a.covered || b.score - a.score);
   if (partial.length > 0) return { status: "partial", candidates: partial.map((s) => s.doc), terms };
   return { status: "none", terms };
+}
+
+/** Documents whose whole file name is in the text, every copy included. Longest name
+ * first, so "my notes.txt" is not also read as "notes.txt". */
+function documentsNamed(text: string, docs: AvailableDocument[]): AvailableDocument[] {
+  let rest = text.toLowerCase();
+  const names = [...new Set(docs.map((d) => originalName(d).toLowerCase()))].filter((n) => /\.(pdf|docx|md|txt)$/.test(n));
+  const found = new Set<string>();
+  for (const name of names.sort((a, b) => b.length - a.length)) {
+    const whole = new RegExp(String.raw`(?<![\p{L}\p{N}])${escapeRegExp(name)}(?![\p{L}\p{N}])`, "gu");
+    const without = rest.replace(whole, " ");
+    if (without !== rest) found.add(name);
+    rest = without;
+  }
+  return docs.filter((d) => found.has(originalName(d).toLowerCase()));
 }
 
 /** The file name without the "(copy 2)" toAvailableDocuments adds. */
@@ -345,9 +356,15 @@ export function resolveClarificationReply(reply: string, listed: string[], docs:
   if (!text || words.length > 12) return { status: "none" };
   if (QUESTION_START.test(text) && !intent && !/^which\b/i.test(text)) return { status: "none" };
 
-  // Exact name first: "B.docx".
-  const exact = listedDocs.filter((d) => text.toLowerCase().includes(d.name.toLowerCase()));
+  // Exact name first: "B.docx", whether or not the list showed it. Copies are told apart
+  // by the name the list gave them ("B.docx (copy 2)").
+  const copy = listedDocs.find((d) => d.name !== originalName(d) && text.toLowerCase().includes(d.name.toLowerCase()));
+  if (copy) return { status: "resolved", doc: copy };
+  const exact = documentsNamed(text, docs);
+  const shown = exact.filter((d) => listedDocs.includes(d) && d.name === originalName(d));
+  if (shown.length === 1 && new Set(exact.map((d) => originalName(d).toLowerCase())).size === 1) return { status: "resolved", doc: shown[0]! };
   if (exact.length === 1) return { status: "resolved", doc: exact[0]! };
+  if (exact.length > 1) return newestCopy(exact) ?? { status: "ambiguous", candidates: exact };
 
   // A number or ordinal into the listed names.
   const pick = (i: number): ReplyResult => {
@@ -380,7 +397,11 @@ export function resolveClarificationReply(reply: string, listed: string[], docs:
   for (const pool of [listedDocs, docs]) {
     const m = matchDocuments(text, pool);
     if (m.status === "resolved") return m;
-    if (m.status === "ambiguous") return m;
+    if (m.status === "ambiguous") {
+      // "handbook" fits every listed title; an unlisted handbook.txt is the better match.
+      const better = matchDocuments(text, docs);
+      return better.status === "resolved" ? better : m;
+    }
     // Inside the which-one context a partial match on one candidate is clear enough.
     if (m.status === "partial" && m.candidates.length === 1) return { status: "resolved", doc: m.candidates[0]! };
     if (m.status === "partial") return { status: "ambiguous", candidates: m.candidates };

@@ -253,3 +253,38 @@ describe("splitting long documents", () => {
     expect(small.coverageNote).toBeUndefined();
   });
 });
+
+describe("a Space with many documents that share a title", () => {
+  const space = toAvailableDocuments([
+    ...Array.from({ length: 12 }, (_, i) => ({ documentId: `c${i + 1}`, source: `chapter${String(i + 1).padStart(2, "0")}.md`, text: "# Handbook\nText" })),
+    { documentId: "h", source: "handbook.txt", text: "Welcome to the company." },
+  ]);
+  const asked = (question: string, docs = space) => {
+    const plan = decideSummary(question, [], docs);
+    return plan?.kind === "message" ? plan.text : "";
+  };
+  const history = [{ role: "assistant" as const, content: asked("Summarise this space") }];
+
+  test.each(["handbook.txt", "Summarise handbook.txt", "HANDBOOK.TXT please", "handbook"])("replying %s picks the file the list left out", (reply) => {
+    expect(history[0]!.content).not.toContain("handbook.txt");
+    expect(decideSummary(reply, history, space)).toMatchObject({ kind: "summary", doc: { documentId: "h" } });
+  });
+  test("a listed name and an unlisted chapter are picked too", () => {
+    expect(decideSummary("chapter02.md", history, space)).toMatchObject({ doc: { documentId: "c2" } });
+    expect(decideSummary("chapter12.md", history, space)).toMatchObject({ doc: { documentId: "c12" } });
+  });
+  test("the longest name wins over a shorter one inside it", () => {
+    const docs = toAvailableDocuments([{ documentId: "n", source: "notes.txt", text: "a" }, { documentId: "m", source: "my notes.txt", text: "b" }]);
+    const list = [{ role: "assistant" as const, content: asked("Summarise this space", docs) }];
+    for (const past of [[], list]) {
+      expect(decideSummary("Summarise my notes.txt", past, docs)).toMatchObject({ doc: { documentId: "m" } });
+      expect(decideSummary("Summarise notes.txt", past, docs)).toMatchObject({ doc: { documentId: "n" } });
+    }
+  });
+  test("a listed copy can be picked by its shown name", () => {
+    const docs = toAvailableDocuments([{ documentId: "1", source: "a.md", text: "x" }, { documentId: "2", source: "a.md", text: "x" }]);
+    const list = [{ role: "assistant" as const, content: asked("Summarise this space", docs) }];
+    expect(decideSummary("a.md (copy 2)", list, docs)).toMatchObject({ doc: { documentId: "2" } });
+    expect(decideSummary("a.md", list, docs)).toMatchObject({ doc: { documentId: "1" } });
+  });
+});
