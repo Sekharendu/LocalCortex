@@ -46,6 +46,24 @@ describe("text file encodings", () => {
     expect(await load(bytes)).toBe("“oh…”—créée\nÄÄÄÄ");
   });
   test.each([
+    ["German words in capitals", "GRÖßE\nÜBERGRÖßE\nMÄNNER\nFÜßE\nÖL\nÄÖÜ\nTÜR"],
+    ["one-letter words", "Il va à Paris. Où est-il ? Elle a été à Rome."],
+    ["Danish", "Æble og ø, å og æ på øen"],
+    ["signs without letters", "5 °C ± 1 § 3 © 2024 – ½"],
+  ])("Windows-1252 is kept: %s", async (_name, text) => {
+    const bytes = Buffer.from(text.replaceAll("–", "\x96"), "latin1");
+    expect(await load(bytes)).toBe(text);
+  });
+  // А–я sit at C0–FF in Windows-1251.
+  const cp1251 = (text: string) => Buffer.from(Array.from(text, (c) => (c >= "А" && c <= "я" ? c.charCodeAt(0) - 0x350 : c.charCodeAt(0))));
+  test.each([
+    ["words of one and two letters", "я и ты\nон и мы\nда, но не он\nу нас и у вас"],
+    ["one-letter words only", "а и о у"],
+    ["with English words among them", "OK да\nPDF не то\nWi-Fi и TV на 5"],
+  ])("Cyrillic (Windows-1251) is refused: %s", async (_name, text) => {
+    await expect(load(cp1251(text))).rejects.toThrow(/save the file as UTF-8/i);
+  });
+  test.each([
     ["Cyrillic (Windows-1251)", [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2, 0x2c, 0x20, 0xec, 0xe8, 0xf0]],
     ["Japanese (Shift-JIS)", [0x82, 0xb1, 0x82, 0xf1, 0x82, 0xc9, 0x82, 0xbf, 0x82, 0xcd, 0x90, 0xa2, 0x8a, 0x45]],
     ["Chinese (GBK)", [0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xca, 0xc0, 0xbd, 0xe7]],

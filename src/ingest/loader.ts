@@ -74,25 +74,34 @@ function countMatches(text: string, pattern: RegExp): number {
   return n;
 }
 
-/** Punctuation and signs that Western text puts next to each other or next to accented letters. */
-const WESTERN_SIGNS = "\u00a0\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u2022\u00ab\u00bb\u20ac\u00a3\u00a9\u00ae\u2122\u00b0\u00b7";
-/** Share of the non-ASCII characters that may stand in runs of three or more. */
-const MAX_RUN_SHARE = 0.3;
+/** Share of the non-ASCII letters that may stand in words that don't look Western. */
+const MAX_FOREIGN_SHARE = 0.5;
+/** Letters that are a word, or an ordinal or unit sign, on their own ("il va à Paris"). */
+const ONE_LETTER_WORDS = /^[àáâåæèéêíîòóôöøúªºµ]$/i;
 
 /**
  * Whether text read as Windows-1252 really was. Every byte is valid in it, so Cyrillic, Greek or
- * Japanese files decode too, into runs like "Ïðèâåò"; in Western words accented letters
- * stand alone or in pairs. A run of one repeated character is a drawn line, not a word.
+ * Japanese files decode too, into words like "Ïðèâåò" with hardly a plain letter in them. Western
+ * words mix the two: "été", "GRÖßE".
+ * One letter repeated ("ÄÄÄÄ") is a drawn line, not a word.
  */
 function looksWestern(text: string): boolean {
-  let total = 0;
-  let inRuns = 0;
-  for (const [run] of text.matchAll(new RegExp(`[^\\x00-\\x7f${WESTERN_SIGNS}]+`, "g"))) {
-    if (new Set(run).size === 1 && run.length > 1) continue;
-    total += run.length;
-    if (run.length >= 3) inRuns += run.length;
+  let plainWords = 0;
+  let oneLetterWords = 0;
+  let western = 0;
+  let foreign = 0;
+  for (const [word] of text.matchAll(/\p{L}+/gu)) {
+    const accented = countMatches(word, /[^\x00-\x7f]/g);
+    if (accented === 0) plainWords++;
+    else if (ONE_LETTER_WORDS.test(word)) oneLetterWords++;
+    else if (word.length > 1 && new Set(word).size === 1) continue;
+    // "ƒ" is no letter of any Western word; Japanese files are full of it ("ƒeƒXƒg").
+    else if (/[a-z]/i.test(word) && !/ƒ|[^\x00-\x7f]{4}/.test(word)) western += accented;
+    else foreign += accented;
   }
-  return inRuns <= total * MAX_RUN_SHARE;
+  // Without plain words around them, one-letter words are as likely "и", "а" and "о".
+  if (oneLetterWords > plainWords) foreign += oneLetterWords;
+  return foreign <= (western + foreign) * MAX_FOREIGN_SHARE;
 }
 
 /** The text of a .txt/.md file in the encodings people really have, or an error if it isn't text. */
