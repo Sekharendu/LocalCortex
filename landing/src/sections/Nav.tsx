@@ -9,10 +9,11 @@ import { NAV_DARK_FROM } from "./Stage";
 /** `n` is the number the section shows in its own heading. */
 const LINKS = [
   { n: "01", id: "calibration", label: "How it decides" },
-  { n: "02", id: "reads", label: "Files" },
+  { n: "02", id: "try", label: "Try it" },
   { n: "03", id: "spaces", label: "Spaces" },
-  { n: "05", id: "measured", label: "Results" },
-  { n: "07", id: "privacy", label: "Privacy" },
+  { n: "04", id: "reads", label: "Files" },
+  { n: "06", id: "measured", label: "Results" },
+  { n: "08", id: "privacy", label: "Privacy" },
 ];
 
 /** The middle of the 56px bar: whichever sheet is under this line sets the bar's colours. */

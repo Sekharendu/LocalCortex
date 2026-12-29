@@ -182,7 +182,7 @@ export function Manifesto() {
   return (
     <section ref={ref} id="privacy" className="manifesto paper" data-theme="paper">
       <div className="wrap">
-        <SectionHead n="07" title="Where your data goes" tag="EXAMPLE PAGE" />
+        <SectionHead n="08" title="Where your data goes" tag="EXAMPLE PAGE" />
         <div className="mani-grid">
           <p className="mani-line" aria-label={LINE}>
             {WORDS.map((w, i) => (
