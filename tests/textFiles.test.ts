@@ -63,6 +63,21 @@ describe("text file encodings", () => {
   ])("Cyrillic (Windows-1251) is refused: %s", async (_name, text) => {
     await expect(load(cp1251(text))).rejects.toThrow(/save the file as UTF-8/i);
   });
+  // The Polish letters of Windows-1250, by byte.
+  const cp1250 = (text: string) => {
+    const bytes: Record<string, number> = { ą: 0xb9, ć: 0xe6, ę: 0xea, ł: 0xb3, ń: 0xf1, ó: 0xf3, ś: 0x9c, ź: 0x9f, ż: 0xbf, Ł: 0xa3, Ż: 0xaf, Ś: 0x8c };
+    return Buffer.from(Array.from(text, (c) => bytes[c] ?? c.charCodeAt(0)));
+  };
+  test.each(["Zażółć gęślą jaźń", "Pracownicy mają prawo do urlopu.\nUrlop można wziąć w całości lub w częściach.", "Łódź i Żywiec są piękne, a mała wieś też"])(
+    "Polish (Windows-1250) is refused: %s",
+    async (text) => {
+      await expect(load(cp1250(text))).rejects.toThrow(/save the file as UTF-8/i);
+    },
+  );
+  test("signs that Polish letters turn into are kept where Western text uses them", async () => {
+    const text = "Área: 20 m³, nota¹ y £5. ¿Qué día? ¿Dónde está?\nhola¿qué tal";
+    expect(await load(Buffer.from(text, "latin1"))).toBe(text);
+  });
   test.each([
     ["Cyrillic (Windows-1251)", [0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2, 0x2c, 0x20, 0xec, 0xe8, 0xf0]],
     ["Japanese (Shift-JIS)", [0x82, 0xb1, 0x82, 0xf1, 0x82, 0xc9, 0x82, 0xbf, 0x82, 0xcd, 0x90, 0xa2, 0x8a, 0x45]],

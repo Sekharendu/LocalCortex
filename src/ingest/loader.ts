@@ -80,6 +80,14 @@ const MAX_FOREIGN_SHARE = 0.5;
 const ONE_LETTER_WORDS = /^[àáâåæèéêíîòóôöøúªºµ]$/i;
 
 /**
+ * Signs standing where only a letter can. Polish "ł ą ż Ż" (Windows-1250) read as "³ ¹ ¿ ¯":
+ * "ma³a", "te¿", "¯ywiec". A sign after a word ("m³", "nota¹") or before one ("¿Qué") is normal.
+ */
+const SIGNS_AS_LETTERS = /(?<=\p{L})(?:[¹³£¯¥]+(?=\p{L})|¿)|(?<!\p{L})¯(?=\p{L})/gu;
+/** More of them than this, per accented letter, is Polish and not a missing space ("hola¿qué"). */
+const MAX_SIGN_SHARE = 0.2;
+
+/**
  * Whether text read as Windows-1252 really was. Every byte is valid in it, so Cyrillic, Greek or
  * Japanese files decode too, into words like "Ïðèâåò" with hardly a plain letter in them. Western
  * words mix the two: "été", "GRÖßE".
@@ -101,6 +109,9 @@ function looksWestern(text: string): boolean {
   }
   // Without plain words around them, one-letter words are as likely "и", "а" and "о".
   if (oneLetterWords > plainWords) foreign += oneLetterWords;
+  // Formulas ("x³y") have such signs too, but no accented letters.
+  const signs = countMatches(text, SIGNS_AS_LETTERS);
+  if (western > 0 && signs > 1 && signs > western * MAX_SIGN_SHARE) return false;
   return foreign <= (western + foreign) * MAX_FOREIGN_SHARE;
 }
 
