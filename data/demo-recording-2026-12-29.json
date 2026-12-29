@@ -1,0 +1,209 @@
+{
+  "recordedAt": "2026-12-29T11:02:57.917Z",
+  "model": "Gemma 4 26B",
+  "collection": "demo-record",
+  "files": [
+    {
+      "name": "board-minutes-dec.md",
+      "chunks": 6,
+      "tokens": 485
+    },
+    {
+      "name": "restructuring-plan.md",
+      "chunks": 5,
+      "tokens": 447
+    },
+    {
+      "name": "term-sheet-draft.md",
+      "chunks": 6,
+      "tokens": 486
+    }
+  ],
+  "turns": [
+    {
+      "id": "price",
+      "question": "How much is Brightwater paying for us, and how?",
+      "answer": "Brightwater will buy 100% of Larkspur's shares for a total of up to US$94 million. This is structured as follows:\n\n*   **Paid at closing:** US$84 million, consisting of 60% cash (US$50.4 million) and 40% Brightwater shares (US$33.6 million). The Brightwater shares are priced at the average closing price of the 20 trading days before signing.\n*   **Earn-out:** Up to US$10 million in cash, which is paid in 2028 if Larkspur's 2027 revenue reaches US$22 million.",
+      "sources": [
+        {
+          "source": "term-sheet-draft.md"
+        },
+        {
+          "source": "board-minutes-dec.md"
+        },
+        {
+          "source": "restructuring-plan.md"
+        }
+      ],
+      "passages": 3,
+      "passagesByFile": {
+        "term-sheet-draft.md": 1,
+        "board-minutes-dec.md": 1,
+        "restructuring-plan.md": 1
+      },
+      "sentTokensByFile": {
+        "term-sheet-draft.md": 486,
+        "board-minutes-dec.md": 484,
+        "restructuring-plan.md": 447
+      },
+      "sentWhole": true,
+      "retrieved": 10,
+      "seconds": 12.708,
+      "refused": false
+    },
+    {
+      "id": "teams",
+      "question": "Which teams are affected by the restructuring?",
+      "answer": "The teams affected by the restructuring are Customer Support (Pune), Data Platform, and Marketing. Product, Engineering, Sales, and Finance are not affected.",
+      "sources": [
+        {
+          "source": "restructuring-plan.md"
+        },
+        {
+          "source": "board-minutes-dec.md"
+        },
+        {
+          "source": "term-sheet-draft.md"
+        }
+      ],
+      "passages": 3,
+      "passagesByFile": {
+        "restructuring-plan.md": 1,
+        "board-minutes-dec.md": 1,
+        "term-sheet-draft.md": 1
+      },
+      "sentTokensByFile": {
+        "restructuring-plan.md": 447,
+        "board-minutes-dec.md": 484,
+        "term-sheet-draft.md": 486
+      },
+      "sentWhole": true,
+      "retrieved": 10,
+      "seconds": 8.526,
+      "refused": false
+    },
+    {
+      "id": "told",
+      "question": "When will they be told?",
+      "after": "teams",
+      "answer": "Affected employees will be told in one-to-one meetings on 22 February 2027. Team managers of the three affected teams will be briefed on 18 February 2027, the week after signing. The leadership team has already been informed. The Chair will announce the deal to all staff the day after signing. Nobody outside the leadership team is to be told before 18 February.",
+      "sources": [
+        {
+          "source": "restructuring-plan.md"
+        },
+        {
+          "source": "board-minutes-dec.md"
+        },
+        {
+          "source": "term-sheet-draft.md"
+        }
+      ],
+      "passages": 3,
+      "passagesByFile": {
+        "restructuring-plan.md": 1,
+        "board-minutes-dec.md": 1,
+        "term-sheet-draft.md": 1
+      },
+      "sentTokensByFile": {
+        "restructuring-plan.md": 447,
+        "board-minutes-dec.md": 484,
+        "term-sheet-draft.md": 486
+      },
+      "sentWhole": true,
+      "retrieved": 10,
+      "seconds": 12.408,
+      "refused": false
+    },
+    {
+      "id": "options",
+      "question": "What happens to my unvested stock options?",
+      "answer": "At closing, 50% of your unvested options will vest immediately. The remaining 50% will convert into Brightwater restricted stock units (RSUs) of equal value and will keep your original vesting schedule. If your employment is ended without cause within 12 months of closing, all your remaining RSUs will vest at once.",
+      "sources": [
+        {
+          "source": "board-minutes-dec.md"
+        },
+        {
+          "source": "term-sheet-draft.md"
+        },
+        {
+          "source": "restructuring-plan.md"
+        }
+      ],
+      "passages": 3,
+      "passagesByFile": {
+        "board-minutes-dec.md": 1,
+        "term-sheet-draft.md": 1,
+        "restructuring-plan.md": 1
+      },
+      "sentTokensByFile": {
+        "board-minutes-dec.md": 484,
+        "term-sheet-draft.md": 486,
+        "restructuring-plan.md": 447
+      },
+      "sentWhole": true,
+      "retrieved": 10,
+      "seconds": 6.9,
+      "refused": false
+    },
+    {
+      "id": "vote",
+      "question": "Who on the board voted against the deal, and why?",
+      "answer": "Priya Natarajan voted against the deal because she believed the earn-out target of US$22 million is too high, given that 2026 revenue is expected at US$16.5 million, and she felt that the 40% paid in Brightwater shares moves too much risk to Larkspur's shareholders, asking for at least 75% in cash.",
+      "sources": [
+        {
+          "source": "board-minutes-dec.md"
+        },
+        {
+          "source": "restructuring-plan.md"
+        },
+        {
+          "source": "term-sheet-draft.md"
+        }
+      ],
+      "passages": 3,
+      "passagesByFile": {
+        "board-minutes-dec.md": 1,
+        "restructuring-plan.md": 1,
+        "term-sheet-draft.md": 1
+      },
+      "sentTokensByFile": {
+        "board-minutes-dec.md": 484,
+        "restructuring-plan.md": 447,
+        "term-sheet-draft.md": 486
+      },
+      "sentWhole": true,
+      "retrieved": 10,
+      "seconds": 6.626,
+      "refused": false
+    },
+    {
+      "id": "raise",
+      "question": "Will I get a raise after the merger?",
+      "expectRefusal": true,
+      "answer": "I could not find any relevant information in the knowledge base to answer this question.",
+      "sources": [],
+      "passages": 0,
+      "passagesByFile": {},
+      "sentTokensByFile": {},
+      "sentWhole": false,
+      "retrieved": 0,
+      "seconds": 1.158,
+      "refused": true
+    },
+    {
+      "id": "france",
+      "question": "What is the capital of France?",
+      "hidden": true,
+      "expectRefusal": true,
+      "answer": "I could not find any relevant information in the knowledge base to answer this question.",
+      "sources": [],
+      "passages": 0,
+      "passagesByFile": {},
+      "sentTokensByFile": {},
+      "sentWhole": false,
+      "retrieved": 0,
+      "seconds": 0.905,
+      "refused": true
+    }
+  ]
+}

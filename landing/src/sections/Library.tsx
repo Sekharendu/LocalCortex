@@ -15,7 +15,7 @@ export function Library() {
   return (
     <section id="library" className="sheet paper sheet-up" data-theme="paper">
       <div className="wrap">
-        <SectionHead n="06" title="Library" tag="LOCALCORTEX.SPACE" />
+        <SectionHead n="07" title="Library" tag="LOCALCORTEX.SPACE" />
         <ul className="lib">
           {ROWS.map((r, i) => (
             <motion.li

@@ -575,3 +575,20 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 
 **Alternatives:**
 - **Keep the shared services and clean up after each test.** Rejected: a run that crashes never reaches its clean-up.
+
+## 2026-12-29 — The landing page gets a scripted demo of recorded answers
+
+**Status:** built, not yet released.
+
+**Decision:** localcortex.space gets a "Try it" section (section 02, right after the hero and calibration). It is a copy of the app's chat screen, with a Files panel, that plays back real answers recorded from LocalCortex. The sample Space is "Project Falcon": a draft term sheet, a restructuring plan and board minutes for an unannounced acquisition, all made up. Many employers ban pasting work files like these into AI chatbots. Visitors click suggested questions or type their own; typed questions are matched to the recorded ones, and anything else is refused. The answers come from `scripts/record-demo.ts` (Gemma 4 26B, 29 December 2026, logged in the eval ledger). Wrong answers are dropped, never edited.
+
+**Why:** a first install (Docker, model download, build) takes a long time before the first answer, and visitors leave before they see the app work.
+
+**Recording:** answers are hosted-only through the Worker, which needs a signed-in user. So the script catches `src/`'s proxy calls and sends the same request to Cloudflare directly, with the credentials from `.env`. It checks the ledger before each call (under 360 neurons for this run, 400 a day for this script, 8,000 a day overall). `src/` is unchanged.
+
+**Alternatives:**
+- **A live demo on a sample Space.** Rejected: it costs server time and neurons for every visitor and invites abuse.
+- **The whole pipeline in the browser.** Rejected: a second implementation to keep in step with the real one.
+- **A sample employee handbook, travel files or job-switch files (offer letter, contract, payslip).** Rejected by the user: generic or not private enough; people would share them anyway.
+- **Hand-written answers labelled as recorded.** Rejected: the label must be true. Hand-written answers would carry the "placeholder answers" label instead.
+- **Bring back a direct Cloudflare path in `src/` for scripts.** Rejected: `87d3f14` removed it so that the Worker is the only place holding the credentials and enforcing the caps.
