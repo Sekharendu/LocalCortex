@@ -135,13 +135,23 @@ describe("LocalCortex MCP over stdio", () => {
     expect(JSON.stringify(response.content)).toContain("record restored");
   });
 
-  test("search endpoint rejects invalid input without running retrieval", async () => {
-    for (const body of [{}, { question: " " }, { question: "fox?", topK: 21 }, { question: "fox?", mode: "unknown" }]) {
+  test("search endpoint rejects invalid input in plain words, without running retrieval", async () => {
+    const cases: [unknown, string][] = [
+      [{}, "question is required and must be a non-empty string"],
+      [{ question: " " }, "question is required and must be a non-empty string"],
+      [{ question: "a".repeat(8_001) }, "question is too long (8,001 characters, the limit is 8,000)"],
+      [{ question: "fox?", topK: 21 }, "topK must be a whole number from 1 to 20"],
+      [{ question: "fox?", scoreThreshold: "high" }, "scoreThreshold must be a number from 0 to 1"],
+      [{ question: "fox?", mode: "unknown" }, "mode must be dense or hybrid"],
+      [{ question: "fox?", spaceId: "nope" }, "spaceId must be a Space's id (a UUID)"],
+      [[], "the request body must be a JSON object with a question"],
+    ];
+    for (const [body, error] of cases) {
       const response = await fetch(`${apiUrl}/search`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
       expect(response.status).toBe(400);
-      expect(await response.json()).toHaveProperty("error");
+      expect(await response.json()).toEqual({ error });
     }
     expect(retrieve).not.toHaveBeenCalled();
   });
