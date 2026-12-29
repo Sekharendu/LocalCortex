@@ -3,7 +3,6 @@ import { DemoChat } from "../components/DemoChat";
 import { demoMeta } from "../data/demo";
 
 export function TryIt() {
-  const when = demoMeta.recordedOn ? ` on ${demoMeta.recordedOn}` : "";
   return (
     <section id="try" className="sheet paper sheet-up try" data-theme="paper">
       <div className="wrap">
@@ -18,7 +17,7 @@ export function TryIt() {
               they don't cover and it says so.
             </p>
             <p className="try-note">
-              Made-up sample files · {demoMeta.placeholder ? "placeholder answers, to be replaced by recorded ones" : `real answers recorded from LocalCortex${when}`}.
+              Made-up sample files · {demoMeta.placeholder ? "placeholder answers, to be replaced by recorded ones" : "real answers recorded from LocalCortex"}.
             </p>
           </div>
         </div>
