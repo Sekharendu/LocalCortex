@@ -427,7 +427,7 @@ const EVERY_DOCUMENT = new RegExp(
     String.raw`|(?:all|each|every)(?:\s+of)?(?:\s+(?:the|my|our|these|those))?(?:\s+${ADDED})?\s+${FILES}(?:\s+${I_ADDED})?` +
     String.raw`|(?:summari[sz]e|sum up|recap|${NOUN}\s+(?:of|for))\s+(?:(?:the|my|our|these|those)\s+)?(?:${ADDED}\s+${FILES}(?:\s+${I_ADDED})?|${FILES}\s+${I_ADDED}|uploads)` +
     String.raw`|(?:this|the|my|our|entire|whole)\s+space)` +
-    String.raw`(?:\s+(?:so far|here|(?:in|to)\s+(?:this|the|my)\s+space))*(?:,?\s+(?:please|pls|briefly|for me))*\s*[.?!]*$`,
+    String.raw`(?:\s+(?:so far|(?:in )?here|(?:in|to)\s+(?:this|the|my)\s+space))*(?:,?\s+(?:please|pls|briefly|for me))*\s*[.?!]*$`,
   "i",
 );
 const ONE_AT_A_TIME = "I can summarise one document at a time.";

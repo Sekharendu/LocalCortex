@@ -294,6 +294,8 @@ describe("a Space with many documents that share a title", () => {
     "Give me a summary of all the documents I uploaded",
     "Summarise the files I've uploaded so far",
     "Summarise everything I uploaded",
+    "Summarise everything in here",
+    "Summarise all the files in here please",
     "Summarise all uploaded documents in this space, please",
     "Summarise my uploaded files in 3 bullet points",
   ])("%s means every document", (question) => {
