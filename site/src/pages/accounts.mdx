@@ -20,6 +20,17 @@ Answers are written on Cloudflare Workers AI, which counts cost in neurons. Ever
 
 The budget is kept by the [answer Worker](/reference/worker), not on your machine. Each call is charged at its real cost, and a call that fails costs nothing. Roughly, one answer costs about 5 neurons with Granite, 18 with GLM and 30 with Gemma (averages from the V2 evaluation run), so the model you pick decides how many answers the budget buys.
 
+## When Granite takes over
+
+Gemma and GLM cost more than Granite, so they are shared out:
+
+- **Per person:** Gemma and GLM together answer 3 of your questions in any rolling 24 hours.
+- **For everyone:** once all users together have spent half of the shared limit, Granite answers for everyone until usage drops again.
+
+Whichever comes first moves you to Granite. A notice above the message box says so, the other models are greyed out in the picker, and each answer shows the model that wrote it. You can keep asking as usual. Granite is less accurate, so check anything important. Your own choice of model comes back by itself.
+
+The notice asks whether you'd want more Gemma. The Worker stores your yes or no with your account ID, never your question or files.
+
 ## The usage meter
 
 The meter sits under the message box: a small ring and a line of text.

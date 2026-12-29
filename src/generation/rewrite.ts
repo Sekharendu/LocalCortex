@@ -1,5 +1,5 @@
 import { rewriteConfig } from "../config.js";
-import { generate } from "./llm.js";
+import { generate, type GenerateOptions } from "./llm.js";
 import { HISTORY_MAX_MESSAGES, HISTORY_MAX_USER_CHARS, type HistoryMessage } from "./promptBuilder.js";
 import { isRefusal } from "./refusal.js";
 
@@ -104,7 +104,7 @@ export function cleanRewrite(raw: string, original: string): string | null {
  * The standalone form of `question`, or null when it shouldn't or couldn't be rewritten
  * (no reference back, error, timeout, unusable output). Null means: use the fallback.
  */
-export async function rewriteFollowUp(history: HistoryMessage[], question: string, signal?: AbortSignal): Promise<string | null> {
+export async function rewriteFollowUp(history: HistoryMessage[], question: string, signal?: AbortSignal, call: Pick<GenerateOptions, "model" | "question"> = {}): Promise<string | null> {
   signal?.throwIfAborted();
   if (!needsRewrite(question)) return null;
   try {
@@ -114,6 +114,7 @@ export async function rewriteFollowUp(history: HistoryMessage[], question: strin
       temperature: 0,
       maxTokens: 48,
       signal,
+      ...call,
     });
     return cleanRewrite(raw, question);
   } catch (e) {

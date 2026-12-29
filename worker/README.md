@@ -53,7 +53,17 @@ Limits are Worker vars in `wrangler.toml`:
   the same Durable Object under one shared ledger. It stops answers just under Cloudflare's 10,000 free
   neurons however many accounts exist; past it the Worker returns 429
   `{"error":"cloudflare daily allocation used up"}` and the app says the allowance is used up for everyone.
+- `USER_PREMIUM_QUESTIONS` (3): questions each user gets answered by Gemma or GLM in any rolling 24 hours,
+  both counted together. After that Granite answers.
+- `PREMIUM_POOL_NEURONS` (4500, half of the shared limit): once all users together have spent this much,
+  Granite answers for everyone until usage drops back below it.
 - `MAX_OUTPUT_TOKENS` (1024).
+
+The switch happens in the Worker, so every install follows it. The app sends one id per question
+(`x-localcortex-question`), so a follow-up's rewrite and its answer count as one question. Replies name the
+model that answered (`x-localcortex-model`) and why it was changed (`x-localcortex-switched: user` or
+`everyone`). Calls without that id come from older installs: they are neither counted nor switched. A question
+whose call fails isn't counted.
 
 Only Google and GitHub sign-ins get answers: any other provider (email/password, anonymous) gets 403
 `{"error":"sign in with Google or GitHub"}`.
@@ -65,6 +75,8 @@ the Worker returns 429 `{"error":"cloudflare daily allocation used up"}` (never 
 and the app says the free answer allowance is used up for everyone.
 
 `GET https://<worker>/usage` with a user's token returns their budget (the app's sidebar meter reads it).
+`POST https://<worker>/want-more` with `{"want": true}` or `{"want": false}` stores a user's answer to
+"Would you want more Gemma?", one per user, with no question text. The totals are in the admin summary.
 Check the Worker is up: `GET https://<worker>/health` → `{"ok":true}`. A KV namespace from an earlier
 setup (the old per-day call count) is no longer used and can be deleted in the dashboard.
 

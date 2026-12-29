@@ -134,7 +134,7 @@ Then open **http://localhost:5173**.
 - **Pick the model** in the message box: Gemma is the most accurate, Granite the fastest and cheapest.
 - **Ask, follow up or stop.** Answers stream in with their sources underneath. Stopping keeps the partial answer.
 - **Get a summary** by typing "Summarise" and a file's name.
-- **Watch your budget** in the meter under the message box. You get 400 neurons (Cloudflare's usage unit) per rolling 24 hours. An answer costs about 30 with Gemma, 18 with GLM and 5 with Granite. All users also share a daily limit, so answers can pause when it's a busy day.
+- **Watch your budget** in the meter under the message box. You get 400 neurons (Cloudflare's usage unit) per rolling 24 hours. An answer costs about 30 with Gemma, 18 with GLM and 5 with Granite. Gemma and GLM together answer 3 questions per 24 hours; after that Granite does. All users also share a daily limit, so on a busy day everyone moves to Granite early, or answers can pause.
 
 More in [Using the app](https://localcortex.space/docs/using-the-app) and [Accounts and usage](https://localcortex.space/docs/accounts).
 
@@ -172,6 +172,7 @@ Everything the UI does goes through a JSON API at `localhost:3000` in developmen
 | `DELETE` | `/documents/:id` | Delete a file and its passages |
 | `GET` | `/models` | The answer models to choose from |
 | `GET` | `/usage` | Your usage over the last 24 hours |
+| `POST` | `/usage/want-more` | Say whether you'd want more Gemma questions |
 
 ```bash
 curl -s localhost:3000/query \

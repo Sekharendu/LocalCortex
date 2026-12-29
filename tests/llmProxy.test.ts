@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { fetchProxyUsage, generate } from "../src/generation/llm.js";
+import { fetchProxyUsage, generate, newQuestionRun, sendProxyWantMore } from "../src/generation/llm.js";
 import { runAs } from "../src/auth.js";
 import { answerModel } from "../src/generation/models.js";
 import { HOSTED } from "../src/hosted.js";
@@ -30,6 +30,30 @@ describe("generation through the LocalCortex proxy", () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${PROXY}/ai/run/${answerModel().id}`);
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer user-access-token");
+  });
+
+  test("sends the question's id and reports the model that really answered", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ response: "Answer." }), {
+      headers: { "content-type": "application/json", "x-localcortex-model": answerModel("granite-4.0-micro").id },
+    }));
+    const question = newQuestionRun();
+    await runAs(user, () => generate("Question?", { model: "gemma-4-26b", question }));
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect((init.headers as Record<string, string>)["x-localcortex-question"]).toBe(question.id);
+    expect(question.answeredBy).toBe("granite-4.0-micro");
+  });
+
+  test("leaves the answering model unknown when the proxy doesn't name one", async () => {
+    const question = newQuestionRun();
+    await runAs(user, () => generate("Question?", { question }));
+    expect(question.answeredBy).toBeUndefined();
+  });
+
+  test("sends only the yes or no to the proxy's /want-more", async () => {
+    expect(await sendProxyWantMore("user-access-token", true)).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${PROXY}/want-more`);
+    expect(init.body).toBe('{"want":true}');
   });
 
   test("refuses without a signed-in user, and never calls out", async () => {

@@ -14,7 +14,7 @@
 //    listing the candidates; no documents at all -> a plain message.
 import { chunksByDocumentId, documentHeaders } from "./retrieval/vectorStore.js";
 import { mergeChunkTexts } from "./retrieval/context.js";
-import { generate, generateStream } from "./generation/llm.js";
+import { generate, generateStream, type QuestionRun } from "./generation/llm.js";
 import { listDocuments } from "./documentStore.js";
 import { DocumentCatalogTooLargeError } from "./errors.js";
 import type { ModelKey } from "./generation/models.js";
@@ -640,6 +640,8 @@ export interface SummariseOptions {
   signal?: AbortSignal;
   /** Answer model key (src/generation/models.ts); default model when omitted. */
   model?: ModelKey;
+  /** The question these calls belong to (src/generation/llm.ts). */
+  questionRun?: QuestionRun;
 }
 
 /**
@@ -652,7 +654,7 @@ export interface SummariseOptions {
 export async function prepareSummary(
   doc: AvailableDocument,
   question: string,
-  { collection, stream, signal, model }: SummariseOptions,
+  { collection, stream, signal, model, questionRun }: SummariseOptions,
 ): Promise<SummarySetup> {
   signal?.throwIfAborted();
   const chunks = await chunksByDocumentId(collection, doc.documentId);
@@ -660,7 +662,7 @@ export async function prepareSummary(
   const citations: Citation[] = [{ source: doc.source }];
   if (chunks.length === 0) return { tokens: once(`"${doc.name}" has no text to summarise.`), citations };
   const plan = planCalls(doc.name, chunks, question);
-  return { tokens: runSummary(doc.name, question, plan, stream, signal, model), citations };
+  return { tokens: runSummary(doc.name, question, plan, stream, signal, model, questionRun), citations };
 }
 
 async function* runSummary(
@@ -670,12 +672,13 @@ async function* runSummary(
   stream: boolean,
   signal?: AbortSignal,
   model?: ModelKey,
+  questionRun?: QuestionRun,
 ): AsyncGenerator<string> {
   const final = (prompt: string): AsyncGenerator<string> =>
     stream
-      ? generateStream(prompt, signal, { system: SUMMARY_SYSTEM_PROMPT, maxTokens: answerConfig.maxOutputTokens, model })
+      ? generateStream(prompt, signal, { system: SUMMARY_SYSTEM_PROMPT, maxTokens: answerConfig.maxOutputTokens, model, question: questionRun })
       : (async function* () {
-          yield await generate(prompt, { signal, system: SUMMARY_SYSTEM_PROMPT, maxTokens: answerConfig.maxOutputTokens, model });
+          yield await generate(prompt, { signal, system: SUMMARY_SYSTEM_PROMPT, maxTokens: answerConfig.maxOutputTokens, model, question: questionRun });
         })();
 
   if (plan.mode === "whole") {
@@ -693,7 +696,7 @@ async function* runSummary(
       ? g.firstPage === g.lastPage ? ` (page ${g.firstPage})` : ` (pages ${g.firstPage}-${g.lastPage})`
       : "";
     notes.push(await generate(partialPrompt(name, i + 1, plan.groups.length, where, g.text), {
-      signal, system: SUMMARY_SYSTEM_PROMPT, maxTokens: partialMax, model,
+      signal, system: SUMMARY_SYSTEM_PROMPT, maxTokens: partialMax, model, question: questionRun,
     }));
   }
   signal?.throwIfAborted();

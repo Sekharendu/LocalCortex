@@ -67,6 +67,8 @@ export interface AnswerModel {
   key: string;
   label: string;
   description: string;
+  /** Set by the picker while answers have moved to Granite; the server never sends it. */
+  disabled?: boolean;
 }
 
 /** The longest question the API takes (src/requestChecks.ts MAX_QUESTION_CHARS). */
@@ -79,6 +81,7 @@ export const SUPPORTED_EXTENSIONS = [".txt", ".md", ".pdf", ".docx"];
 export type StreamEvent =
   | { type: "step"; step: stepName }
   | { type: "sources"; sources: Citation[] }
+  | { type: "model"; model: string }
   | { type: "token"; text: string }
   | { type: "error"; message: string }
   | { type: "done" };

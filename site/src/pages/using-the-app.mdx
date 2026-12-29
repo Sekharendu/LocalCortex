@@ -28,9 +28,11 @@ Type a question and press <kbd>Enter</kbd>. Next to the + button, the Answer mod
 |---|---|
 | Gemma 4 26B (default) | Most accurate |
 | GLM 4.7 Flash | Slower on long answers |
-| Granite 4.0 Micro | Fastest, cheapest |
+| Granite 4.0 Micro | Lighter, less accurate |
 
 [Answering & models](/how-it-works/answering) explains the difference, and [V2 results](/evaluation/v2-results) has the measurements.
+
+Gemma and GLM together answer 3 questions per 24 hours, then Granite takes over. See [When Granite takes over](/accounts#when-granite-takes-over).
 
 While the answer is being prepared, a live list shows each step: rewriting a follow-up question, searching, reranking, building the context and writing the answer. After about two seconds each step shows how long it has been running. The answer then appears word by word, with the files it came from shown as chips underneath and the model name and total time below it (for example `Gemma 4 26B · 4.2 s`). The copy button copies the answer.
 

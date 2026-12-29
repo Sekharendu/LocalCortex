@@ -6,6 +6,34 @@ const GEMMA = "@cf/google/gemma-4-26b-a4b-it";
 const T0 = Date.parse("2026-11-25T10:00:00Z");
 const HOUR = 60 * 60 * 1000;
 
+describe("premium questions (Gemma and GLM)", () => {
+  const ask = (l: UsageLedger, at: number, question: string, poolOpen = true) => l.admit(at, { question, limit: 3, poolOpen });
+
+  test("three a day, then the user is switched until the oldest leaves the window", () => {
+    const l = new UsageLedger(memorySql());
+    expect([1, 2, 3, 4].map((n) => ask(l, T0 + n, `q${n}`))).toEqual([null, null, null, "user"]);
+    // The switched question doesn't use one up.
+    expect(l.premium(T0 + 5, 3)).toEqual({ limit: 3, used: 3, nextFreeAt: new Date(T0 + 1 + WINDOW_MS).toISOString() });
+    expect(ask(l, T0 + 1 + WINDOW_MS, "q5")).toBeNull();
+  });
+
+  test("every call of one question counts once and gets the same model", () => {
+    const l = new UsageLedger(memorySql());
+    expect([ask(l, T0, "q1"), ask(l, T0 + 1, "q1"), ask(l, T0 + 2, "q1", false)]).toEqual([null, null, null]);
+    expect(l.premium(T0 + 3, 3).used).toBe(1);
+    expect(ask(l, T0 + 4, "q2", false)).toBe("everyone");
+    expect(ask(l, T0 + 5, "q2")).toBe("everyone");
+    expect(l.premium(T0 + 6, 3).used).toBe(1);
+  });
+
+  test("a question whose call never ran is given back", () => {
+    const l = new UsageLedger(memorySql());
+    ask(l, T0, "q1");
+    l.forget("q1");
+    expect(l.premium(T0, 3)).toEqual({ limit: 3, used: 0, nextFreeAt: null });
+  });
+});
+
 describe("usage ledger (rolling 24 hours)", () => {
   test("costs follow the published rates", () => {
     expect(neuronCost(GEMMA, 1_000_000, 0)).toBe(9091);

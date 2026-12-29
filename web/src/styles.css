@@ -968,6 +968,74 @@ button:disabled {
   pointer-events: none;
 }
 
+/* Answers have moved to Granite: a quiet bar above the message box (SwitchNotice.tsx). */
+.switch-notice {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  /* Runs 16px behind the composer's rounded top, so the two read as one box. */
+  margin-bottom: -16px;
+  padding: 12px 44px 28px 16px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-composer));
+  color: color-mix(in srgb, var(--warn) 80%, var(--text));
+  font-size: var(--text-small);
+  line-height: 1.5;
+  text-align: left;
+}
+
+.switch-notice + .composer {
+  position: relative;
+}
+
+.switch-notice p {
+  margin: 0;
+}
+
+.switch-notice-text {
+  display: grid;
+  gap: 8px;
+}
+
+.switch-notice strong {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+.switch-notice-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.switch-notice-btn {
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-radius: 8px;
+  color: var(--warn);
+  font-size: var(--text-small);
+}
+
+.switch-notice-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+.switch-notice-btn:disabled {
+  opacity: 0.6;
+}
+
+.switch-notice-close {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  color: var(--warn);
+}
+
 .composer {
   display: flex;
   flex-direction: column;

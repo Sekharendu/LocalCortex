@@ -220,6 +220,8 @@ export type Usage =
       calls: number;
       /** Neurons per answer model name. */
       byModel: Record<string, number>;
+      /** Gemma and GLM questions; `switched` says why Granite answers now. Older proxies omit it. */
+      premium?: { limit: number; used: number; nextFreeAt: string | null; switched: "user" | "everyone" | null };
     };
 
 export async function getUsage(): Promise<Usage> {
@@ -229,6 +231,11 @@ export async function getUsage(): Promise<Usage> {
 /** "Notify me" at the usage limit: the proxy notes this account (and its email) as wanting more. */
 export async function notifyInterest(): Promise<void> {
   await request<{ ok: true }>("/usage/interest", { method: "POST" });
+}
+
+/** The yes or no to "Would you want more Gemma?". Nothing else is sent. */
+export async function sendWantMore(want: boolean): Promise<void> {
+  await request<{ ok: true }>("/usage/want-more", { method: "POST", body: JSON.stringify({ want }) });
 }
 
 export async function listSpaces(): Promise<Space[]> {

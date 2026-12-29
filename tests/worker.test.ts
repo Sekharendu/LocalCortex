@@ -77,11 +77,12 @@ function usageReq(handle: ReturnType<typeof createHandler>, e: Env, token?: stri
 async function call(
   handle: ReturnType<typeof createHandler>,
   e: Env,
-  opts: { token?: string; body?: unknown; model?: string; method?: string } = {},
+  opts: { token?: string; body?: unknown; model?: string; method?: string; question?: string } = {},
   ctx?: WaitUntil,
 ) {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
+  if (opts.question) headers["x-localcortex-question"] = opts.question;
   return handle(
     new Request(`https://proxy.example/ai/run/${opts.model ?? MODEL}`, {
       method: opts.method ?? "POST",
@@ -450,5 +451,96 @@ describe("GET /visits", () => {
     expect(await (await get(handle, env())).json()).toEqual({ enabled: false });
     expect((await get(handle, env(ON), "POST")).status).toBe(405);
     expect(upstream).not.toHaveBeenCalled();
+  });
+});
+
+describe("switching to Granite", () => {
+  const GRANITE = "@cf/ibm-granite/granite-4.0-h-micro";
+  const GLM = "@cf/zai-org/glm-4.7-flash";
+  const q = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const sse = () => new Response(SSE_WITH_USAGE, { headers: { "content-type": "text/event-stream" } });
+  const ranOn = (upstream: ReturnType<typeof setup>["upstream"]) =>
+    upstream.mock.calls.map(([url]) => String(url).split("/ai/run/")[1]);
+  const premiumOf = async (handle: ReturnType<typeof createHandler>, e: Env, token: string) =>
+    ((await (await usageReq(handle, e, token)).json()) as Json).premium as Json;
+
+  test("the fourth Gemma or GLM question is answered by Granite, and the reply says so", async () => {
+    const { handle, upstream } = setup(sse);
+    const e = env(fakeUsageNamespace());
+    const token = await signer.sign();
+    const w = waiter();
+    const body = { messages: [{ role: "user", content: "hi" }], chat_template_kwargs: { enable_thinking: false } };
+    for (const [n, model] of [[1, MODEL], [2, GLM], [3, MODEL]] as const) {
+      const res = await call(handle, e, { token, model, question: q(n), body }, w);
+      expect(res.headers.get("x-localcortex-model")).toBe(model);
+      expect(res.headers.get("x-localcortex-switched")).toBeNull();
+      await res.text();
+    }
+    expect(await premiumOf(handle, e, token)).toMatchObject({ limit: 3, used: 3, switched: "user" });
+    const fourth = await call(handle, e, { token, question: q(4), body }, w);
+    expect(fourth.headers.get("x-localcortex-model")).toBe(GRANITE);
+    expect(fourth.headers.get("x-localcortex-switched")).toBe("user");
+    await fourth.text();
+    await w.done();
+    expect(ranOn(upstream)).toEqual([MODEL, GLM, MODEL, GRANITE]);
+    expect(JSON.parse(String(upstream.mock.calls[3][1]?.body))).not.toHaveProperty("chat_template_kwargs");
+    // Charged at Granite's rate, and another user still has their own three.
+    const usage = (await (await usageReq(handle, e, token)).json()) as Json;
+    expect(usage.byModel[GRANITE]).toBeLessThan(usage.byModel[GLM]);
+    expect(await premiumOf(handle, e, await signer.sign({ sub: "someone-else", user_id: "someone-else" }))).toMatchObject({ used: 0, switched: null });
+  });
+
+  test("four questions at once: exactly one is moved", async () => {
+    const { handle, upstream } = setup(sse);
+    const e = env(fakeUsageNamespace());
+    const token = await signer.sign();
+    await Promise.all([1, 2, 3, 4].map(async (n) => (await call(handle, e, { token, question: q(n) })).text()));
+    expect(ranOn(upstream).filter((m) => m === GRANITE)).toHaveLength(1);
+  });
+
+  test("everyone is moved once the shared pool is used, even with questions left", async () => {
+    const { handle } = setup(sse);
+    const e = env({ ...fakeUsageNamespace(), PREMIUM_POOL_NEURONS: "20" });
+    const w = waiter();
+    await (await call(handle, e, { token: await signer.sign(), question: q(1) }, w)).text();
+    await w.done();
+    const other = await signer.sign({ sub: "someone-else", user_id: "someone-else" });
+    expect(await premiumOf(handle, e, other)).toMatchObject({ used: 0, switched: "everyone" });
+    const res = await call(handle, e, { token: other, question: q(2) });
+    expect(res.headers.get("x-localcortex-switched")).toBe("everyone");
+  });
+
+  test("Granite questions and calls with no question id don't count and aren't moved", async () => {
+    const { handle, upstream } = setup(sse);
+    const e = env(fakeUsageNamespace());
+    const token = await signer.sign();
+    for (let n = 0; n < 4; n++) await (await call(handle, e, { token })).text();
+    await (await call(handle, e, { token, model: GRANITE, question: q(9) })).text();
+    await (await call(handle, e, { token, question: "not-a-uuid" })).text();
+    expect(ranOn(upstream)).toEqual([MODEL, MODEL, MODEL, MODEL, GRANITE, MODEL]);
+    expect(await premiumOf(handle, e, token)).toMatchObject({ used: 0 });
+  });
+
+  test("a failed call gives the question back", async () => {
+    const { handle } = setup(() => new Response("{}", { status: 500 }));
+    const e = env(fakeUsageNamespace());
+    const token = await signer.sign();
+    await call(handle, e, { token, question: q(1) });
+    expect(await premiumOf(handle, e, token)).toMatchObject({ used: 0 });
+  });
+
+  test("the yes/no answer is kept once per user and counted for the admin", async () => {
+    const { handle } = setup();
+    const e = env({ ...fakeDemandNamespace(), ADMIN_TOKEN: "s" });
+    const answer = (token: string | undefined, body: string) =>
+      handle(new Request("https://proxy.example/want-more", { method: "POST", body, headers: token ? { authorization: `Bearer ${token}` } : {} }), e);
+    const token = await signer.sign();
+    expect((await answer(undefined, '{"want":true}')).status).toBe(401);
+    expect((await answer(token, '{"want":"yes"}')).status).toBe(400);
+    expect((await answer(token, "nope")).status).toBe(400);
+    expect((await answer(token, '{"want":false}')).status).toBe(200);
+    expect((await answer(token, '{"want":true}')).status).toBe(200);
+    const res = await handle(new Request("https://proxy.example/admin/demand", { headers: { authorization: "Bearer s" } }), e);
+    expect(((await res.json()) as Json).wantMore).toEqual({ yes: 1, no: 0 });
   });
 });
