@@ -29,6 +29,8 @@ All the per-user budgets share one account-wide budget, `GLOBAL_NEURON_LIMIT` = 
 
 Only Google and GitHub sign-ins get answers. A token from any other sign-in method gets `403 {"error":"sign in with Google or GitHub"}`, so nobody can script throwaway email accounts to multiply the per-user budget.
 
+Gemma and GLM are also shared out: 3 questions per user, and half of the shared limit for everyone. Past either, the Worker sends the question to Granite instead and says so in the `x-localcortex-model` and `x-localcortex-switched` reply headers.
+
 What users see is on [Accounts & usage](/accounts#your-usage-budget).
 
 ## Routes
@@ -36,9 +38,10 @@ What users see is on [Accounts & usage](/accounts#your-usage-budget).
 | Route | What it returns |
 |---|---|
 | `GET /health` | `{"ok":true}`. No token needed. |
-| `GET /usage` | The caller's budget: `enabled`, `limit`, `used`, `remaining`, `windowHours`, `nextFreeAt`, `clearAt`, `calls`, `byModel`. Needs a Firebase ID token. The local API's [`GET /usage`](/reference/api#models-and-usage) reads it. |
+| `GET /usage` | The caller's budget: `enabled`, `limit`, `used`, `remaining`, `windowHours`, `nextFreeAt`, `clearAt`, `calls`, `byModel`, `premium`. Needs a Firebase ID token. The local API's [`GET /usage`](/reference/api#models-and-usage) reads it. |
 | `POST /ai/run/<model>` | The Workers AI reply for one of the three models, streamed. Needs a Firebase ID token. |
 | `POST /interest` | Records that the caller wants to hear about a paid plan, with the email on their token. Once per user. Needs a Firebase ID token. |
+| `POST /want-more` | Stores the caller's yes or no to "Would you want more Gemma?" (`{"want": true}`). One answer per user. Needs a Firebase ID token. |
 | `GET /admin/demand` | For the operator: users who hit a limit in the last 7 and 30 days, how many asked to be notified, and their emails. Needs the `ADMIN_TOKEN` secret; off without it. |
 | `GET /visits` | Public. The website's visits in the last 30 days, from Cloudflare Web Analytics. Off without its two secrets. |
 

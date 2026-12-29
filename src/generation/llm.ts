@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { answerConfig } from "../config.js";
 import { C_SYSTEM_PROMPT } from "./promptVariants.js";
 import { GenerationError } from "../errors.js";
-import { answerModel, DEFAULT_MODEL, type ModelKey } from "./models.js";
+import { answerModel, DEFAULT_MODEL, modelKeyOf, type ModelKey } from "./models.js";
 import { currentUser } from "../auth.js";
 import { HOSTED } from "../hosted.js";
 export { PARTIAL_ANSWER_SYSTEM_PROMPT } from "./promptVariants.js";
@@ -86,6 +87,18 @@ export async function* parseNdjsonStream(
 }
 
 
+/**
+ * One user question. Rewriting, summary notes and the answer are separate model calls; they
+ * share this id so the proxy counts one question and keeps one model for all of them.
+ */
+export interface QuestionRun {
+  readonly id: string;
+  /** The model that really answered: the proxy may use Granite once a free limit is reached. */
+  answeredBy?: ModelKey;
+}
+
+export const newQuestionRun = (): QuestionRun => ({ id: randomUUID() });
+
 export interface GenerateOptions {
   system?: string;
   timeoutMs?: number;
@@ -95,6 +108,8 @@ export interface GenerateOptions {
   temperature?: number;
   /** Answer model key (src/generation/models.ts); the default model when omitted. */
   model?: ModelKey;
+  /** The question this call belongs to; without it the proxy doesn't count or switch the call. */
+  question?: QuestionRun;
 }
 
 /** Leftover reasoning, if a model emits it despite enable_thinking=false. */
@@ -201,16 +216,18 @@ export async function fetchProxyUsage(token: string, timeoutMs = 10_000): Promis
   }
 }
 
-/**
- * Tells the proxy this user wants to hear about a paid plan ("Notify me" at the usage limit).
- * The proxy takes the email from the signed-in user's token. False when there is no proxy.
- */
-export async function sendProxyInterest(token: string, timeoutMs = 10_000): Promise<boolean> {
+/** POSTs to the proxy as this user. False when there is no proxy. */
+async function postToProxy(path: string, token: string, body?: unknown, timeoutMs = 10_000): Promise<boolean> {
   const proxy = proxyBase();
   if (!proxy) return false;
   let response: Response;
   try {
-    response = await fetch(`${proxy}/interest`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    response = await fetch(`${proxy}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
   } catch {
     throw new GenerationError("LocalCortex proxy unreachable");
   }
@@ -218,6 +235,15 @@ export async function sendProxyInterest(token: string, timeoutMs = 10_000): Prom
   if (!response.ok) throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status)}`);
   return true;
 }
+
+/**
+ * Tells the proxy this user wants to hear about a paid plan ("Notify me" at the usage limit).
+ * The proxy takes the email from the signed-in user's token. False when there is no proxy.
+ */
+export const sendProxyInterest = (token: string): Promise<boolean> => postToProxy("/interest", token);
+
+/** Records this user's yes/no to "Would you want more Gemma?". False when there is no proxy. */
+export const sendProxyWantMore = (token: string, want: boolean): Promise<boolean> => postToProxy("/want-more", token, { want });
 
 /** Per-call ownership: timeout covers headers AND body; callers always dispose. */
 function request(prompt: string, stream: boolean, opts: GenerateOptions) {
@@ -242,7 +268,11 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
       // Messages API: Cloudflare applies each model's own chat template.
       const response = await fetch(target.url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${target.token}` },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${target.token}`,
+          ...(opts.question ? { "x-localcortex-question": opts.question.id } : {}),
+        },
         body: JSON.stringify({
           messages: [
             { role: "system", content: opts.system ?? RAG_SYSTEM_PROMPT },
@@ -261,6 +291,7 @@ function request(prompt: string, stream: boolean, opts: GenerateOptions) {
         if (response.status !== 429) await response.body?.cancel().catch(() => {});
         throw new GenerationError(`LocalCortex proxy returned HTTP ${response.status}${failureHint(response.status, kind)}`);
       }
+      if (opts.question) opts.question.answeredBy = modelKeyOf(response.headers.get("x-localcortex-model")) ?? opts.question.answeredBy;
       return response;
     },
   };
@@ -336,7 +367,7 @@ async function* sseEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<{ ev
 export async function* generateStream(
   prompt: string,
   signal?: AbortSignal,
-  options: Pick<GenerateOptions, "system" | "maxTokens" | "temperature" | "model"> = {},
+  options: Pick<GenerateOptions, "system" | "maxTokens" | "temperature" | "model" | "question"> = {},
 ): AsyncGenerator<string> {
   const call = request(prompt, true, { ...options, signal });
   let hasText = false;

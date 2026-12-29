@@ -592,3 +592,16 @@ Copies of the same file (same name, no conflicting version) count as one file. Q
 - **A sample employee handbook, travel files or job-switch files (offer letter, contract, payslip).** Rejected by the user: generic or not private enough; people would share them anyway.
 - **Hand-written answers labelled as recorded.** Rejected: the label must be true. Hand-written answers would carry the "placeholder answers" label instead.
 - **Bring back a direct Cloudflare path in `src/` for scripts.** Rejected: `87d3f14` removed it so that the Worker is the only place holding the credentials and enforcing the caps.
+
+## 2026-12-29 — Granite takes over when Gemma's share is used up
+
+**Decision:** Gemma and GLM together answer 3 questions per person in any rolling 24 hours. Once all users together have spent half of the shared limit (4,500 of 9,000 neurons), Granite answers for everyone. Whichever comes first applies, and the picker greys out the other models. The Worker decides, so every install that sends a question id follows it. A notice above the message box explains the change and asks whether the user would want more Gemma; only the yes or no is stored.
+
+**Status:** live on the shared Worker since 2026-12-29.
+
+**Why:** On the shared free Cloudflare limit, Gemma alone covers about 280 answers a day for everyone, too few for a launch day with 100 or more users. Switching at half gives about 1,000. In the graded comparison of 100 questions, Granite was fully right on 57 and Gemma on 75, so Granite is the fallback and not the default.
+
+**Alternatives:**
+- **Make Granite the default for everyone.** Rejected: it gives more wrong answers (24 against 5).
+- **Let users switch back to Gemma after the shared half is used.** Rejected: the shared limit would still run out.
+- **Add another free provider such as Groq.** Not done for now.

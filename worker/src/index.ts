@@ -18,6 +18,18 @@
  *
  * returns that user's budget: used, remaining, and when the oldest call drops out of the window.
  *
+ * It also carries `premium`: how many of the user's Gemma/GLM questions are used, and whether the
+ * next one would be moved to Granite. A question is moved when the user has asked
+ * USER_PREMIUM_QUESTIONS in 24 hours, or when everyone together has used PREMIUM_POOL_NEURONS. The
+ * app marks all calls of one question with `x-localcortex-question: <uuid>`; the reply says which
+ * model ran (`x-localcortex-model`) and why it was moved (`x-localcortex-switched: user|everyone`).
+ * Calls without the question header come from installs older than this rule, which would show the
+ * wrong model name, so they aren't moved; the neuron budgets still apply to them.
+ *
+ *   POST /want-more        Authorization: Bearer <Firebase ID token>, body {"want": true|false}
+ *
+ * records the user's answer to "Would you want more Gemma?" (just the yes or no).
+ *
  *   POST /interest         Authorization: Bearer <Firebase ID token>
  *
  * records that the user asked to be told about a paid plan (with the email from their token), and
@@ -33,7 +45,10 @@
  */
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify, type JSONWebKeySet, type JWTVerifyGetKey } from "jose";
 import { demandClient, type CapKind, type DemandClient } from "./demand.js";
-import { estimateCost, lastUsage, neuronCost, usageClient, type DurableObjectNamespaceLike, type UsageClient } from "./usage.js";
+import {
+  estimateCost, FALLBACK_MODEL, isPremium, lastUsage, neuronCost, usageClient,
+  type DurableObjectNamespaceLike, type SwitchReason, type UsageClient,
+} from "./usage.js";
 import { VISIT_DAYS, visitsReader } from "./visits.js";
 
 export { UserUsage } from "./usage.js";
@@ -57,6 +72,10 @@ export interface Env {
   USER_NEURON_LIMIT?: string;
   /** Neurons for all users together in any 24 hours. Default 9000 (headroom under the free 10,000). */
   GLOBAL_NEURON_LIMIT?: string;
+  /** Gemma/GLM questions per user in any 24 hours, before Granite answers. Default 3. */
+  USER_PREMIUM_QUESTIONS?: string;
+  /** Neurons all users may use in 24 hours before everyone gets Granite. Default half of GLOBAL_NEURON_LIMIT. */
+  PREMIUM_POOL_NEURONS?: string;
   /** Highest max_tokens a request may ask for. Default 1024. */
   MAX_OUTPUT_TOKENS?: string;
   /** Durable Object namespace of per-user ledgers (class UserUsage); without it there is no limit. */
@@ -92,6 +111,10 @@ export interface HandlerDeps {
   /** Demand ledger; the DEMAND Durable Object when omitted. */
   demand?: (env: Env) => DemandClient | null;
 }
+
+/** Sent by the app with every call of one question (a UUID it makes up). */
+export const QUESTION_HEADER = "x-localcortex-question";
+const QUESTION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const MAX_BODY_BYTES = 256 * 1024;
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
@@ -164,6 +187,14 @@ export function createHandler(deps: HandlerDeps = {}) {
   const ledger = deps.usage ?? ((env: Env, user: string) => (env.USAGE ? usageClient(env.USAGE, user) : null));
   const limitOf = (env: Env) => positiveInt(env.USER_NEURON_LIMIT, 400);
   const globalLimitOf = (env: Env) => positiveInt(env.GLOBAL_NEURON_LIMIT, 9000);
+  const premiumLimitOf = (env: Env) => positiveInt(env.USER_PREMIUM_QUESTIONS, 3);
+  const premiumPoolOf = (env: Env) => positiveInt(env.PREMIUM_POOL_NEURONS, Math.floor(globalLimitOf(env) / 2));
+  /** Whether everyone together is still under the premium pool. Not atomic: a few questions may
+   *  slip past the halfway mark at once, and the global limit still holds. */
+  const poolOpen = async (env: Env, at: number) => {
+    const everyone = ledger(env, GLOBAL_LEDGER);
+    return !everyone || (await everyone.summary(globalLimitOf(env), at)).used < premiumPoolOf(env);
+  };
   const visits = visitsReader(upstream as typeof fetch);
   const demandOf = deps.demand ?? ((env: Env) => (env.DEMAND ? demandClient(env.DEMAND) : null));
 
@@ -240,7 +271,14 @@ export function createHandler(deps: HandlerDeps = {}) {
       const usage = ledger(env, user);
       if (!usage) return json(200, { enabled: false }, { "cache-control": "no-store" });
       try {
-        return json(200, { enabled: true, ...(await usage.summary(limitOf(env), now().getTime())) }, { "cache-control": "no-store" });
+        const at = now().getTime();
+        const [summary, premium, open] = await Promise.all([
+          usage.summary(limitOf(env), at),
+          usage.premium(premiumLimitOf(env), at),
+          poolOpen(env, at),
+        ]);
+        const switched: SwitchReason | null = premium.used >= premium.limit ? "user" : open ? null : "everyone";
+        return json(200, { enabled: true, ...summary, premium: { ...premium, switched } }, { "cache-control": "no-store" });
       } catch {
         return json(503, { error: "usage is unavailable right now" });
       }
@@ -255,6 +293,26 @@ export function createHandler(deps: HandlerDeps = {}) {
       if (!demand) return json(503, { error: "not available" });
       try {
         await demand.interest(who.uid, who.email, now().getTime());
+      } catch {
+        return json(503, { error: "couldn't save that, try again shortly" });
+      }
+      return json(200, { ok: true });
+    }
+
+    if (url.pathname === "/want-more") {
+      if (request.method !== "POST") return json(405, { error: "method not allowed" }, { allow: "POST" });
+      if (!env.FIREBASE_PROJECT_ID) return json(500, { error: "proxy is not configured" });
+      const user = await userId(request, env);
+      if (!user) return json(401, { error: "sign in required" });
+      let want: unknown;
+      try {
+        want = ((await request.json()) as { want?: unknown } | null)?.want;
+      } catch { /* not JSON: refused below */ }
+      if (typeof want !== "boolean") return json(400, { error: "body needs want: true or false" });
+      const demand = demandOf(env);
+      if (!demand) return json(503, { error: "not available" });
+      try {
+        await demand.wantMore(user, want, now().getTime());
       } catch {
         return json(503, { error: "couldn't save that, try again shortly" });
       }
@@ -281,8 +339,8 @@ export function createHandler(deps: HandlerDeps = {}) {
       return json(500, { error: "proxy is not configured" });
     }
 
-    const model = decodeURIComponent(route[1]);
-    if (!(ALLOWED_MODELS as readonly string[]).includes(model)) return json(400, { error: "model not allowed" });
+    const asked = decodeURIComponent(route[1]);
+    if (!(ALLOWED_MODELS as readonly string[]).includes(asked)) return json(400, { error: "model not allowed" });
 
     const who = await signedIn(request, env);
     if (!who) return json(401, { error: "sign in required" });
@@ -305,29 +363,50 @@ export function createHandler(deps: HandlerDeps = {}) {
       return json(400, { error: "body needs a messages array" });
     }
     const cap = positiveInt(env.MAX_OUTPUT_TOKENS, 1024);
-    const asked = typeof body.max_tokens === "number" && body.max_tokens > 0 ? Math.floor(body.max_tokens) : cap;
-    const maxTokens = Math.min(asked, cap);
+    const wanted = typeof body.max_tokens === "number" && body.max_tokens > 0 ? Math.floor(body.max_tokens) : cap;
+    const maxTokens = Math.min(wanted, cap);
     body.max_tokens = maxTokens;
+
+    const usage = ledger(env, user);
+    let model = asked;
+    let switched: SwitchReason | null = null;
+    const questionId = request.headers.get(QUESTION_HEADER);
+    const question = questionId && QUESTION_ID.test(questionId) ? questionId.toLowerCase() : null;
+    if (usage && question && isPremium(asked)) {
+      try {
+        const at = now().getTime();
+        switched = await usage.admit({ question, limit: premiumLimitOf(env), poolOpen: await poolOpen(env, at) }, at);
+      } catch {
+        return json(503, { error: "usage check unavailable, try again shortly" });
+      }
+      if (switched) {
+        model = FALLBACK_MODEL;
+        delete body.chat_template_kwargs; // Gemma's and GLM's own setting
+      }
+    }
     const outbound = JSON.stringify(body);
 
     // Reserve the call's estimated cost before sending it: first on the user's 24-hour budget, then
     // on the all-users one. Each Durable Object serializes its requests, so parallel questions can't
     // both slip past. A refusal by the second releases the first.
-    const usage = ledger(env, user);
     const everyone = usage ? ledger(env, GLOBAL_LEDGER) : null;
     const estimate = estimateCost(model, new TextEncoder().encode(outbound).byteLength, maxTokens);
     const held: Held[] = [];
     const release = async () => {
-      await Promise.all(held.map(({ usage: u, id }) => u.cancel(id).catch(() => {})));
+      const undo = held.map(({ usage: u, id }) => u.cancel(id).catch(() => {}));
+      if (usage && question && isPremium(asked)) undo.push(usage.forget(question).catch(() => {}));
+      await Promise.all(undo);
     };
     if (usage) {
       let result;
       try {
         result = await usage.reserve(model, estimate, limitOf(env), now().getTime());
       } catch {
+        await release();
         return json(503, { error: "usage check unavailable, try again shortly" });
       }
       if (!result.ok) {
+        await release();
         noteCapHit(env, ctx, user, "user");
         return json(429, { error: "usage limit reached", usage: result.summary }, { "retry-after": retryAfter(result.summary.nextFreeAt, now()) });
       }
@@ -394,6 +473,8 @@ export function createHandler(deps: HandlerDeps = {}) {
       headers: {
         "content-type": reply.headers.get("content-type") ?? "application/json",
         "cache-control": "no-store",
+        "x-localcortex-model": model,
+        ...(switched ? { "x-localcortex-switched": switched } : {}),
       },
     });
   };

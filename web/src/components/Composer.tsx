@@ -126,6 +126,7 @@ function ModelPicker({ models, value, onChange }: ModelPickerProps) {
               role="menuitemradio"
               aria-checked={m.key === value}
               className="menu-item"
+              disabled={m.disabled}
               onClick={() => {
                 onChange(m.key);
                 setOpen(false);

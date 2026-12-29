@@ -2,9 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useChat } from "../state/chat";
 import { useDocuments } from "../state/documents";
 import { limitReason, useUsage } from "../state/usage";
+import { chatModel } from "../lib/chatModel";
+import { pickerState, switchReason } from "../lib/modelSwitch";
 import { Composer } from "./Composer";
 import { ArrowDownIcon } from "./Icons";
 import { ErrorLine, LiveAnswer, MessageView } from "./Message";
+import { SwitchNotice } from "./SwitchNotice";
 import { UsageMeter } from "./UsageMeter";
 
 const BUSY_ELSEWHERE = "Answering in another chat…";
@@ -16,18 +19,20 @@ export function EmptyState({ spaceName, onSend }: { spaceName: string; onSend(co
   const docs = useDocuments();
   const { usage } = useUsage();
   const spaceUploads = docs.uploads.filter((u) => u.spaceId === docs.spaceId && (u.status === "queued" || u.status === "indexing"));
+  const picker = pickerState(models, model, switchReason(usage));
   const noDocuments = docs.loaded && docs.documents.length === 0 && spaceUploads.length === 0;
   return (
     <div className="empty">
       <div className="empty-inner new-chat-intro">
         <p className="new-chat-greeting">{spaceName}</p>
         <h1>Explore your <span>documents</span></h1>
+        <SwitchNotice model={model} />
         <Composer
           onSend={(content) => onSend(content, model)}
           disabledReason={stream ? BUSY_ELSEWHERE : limitReason(usage)}
           focusKey={`new-${spaceName}`}
-          models={models}
-          model={model}
+          models={picker.models}
+          model={picker.model}
           onModelChange={setModel}
         />
         {noDocuments ? (
@@ -49,11 +54,14 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
   const conversation = conversations[id];
   const live = stream?.conversationId === id ? stream : null;
 
-  // A chat keeps answering with the model of its last answer until the user picks another.
+  // A chat keeps the model it was last asked with until the user picks another. `model` is always
+  // the user's own pick and is what gets sent: the proxy decides when Granite answers instead, so
+  // Gemma is used again as soon as the limit allows. Only the picker shows the switch.
   const [picked, setPicked] = useState<string | null>(null);
   const lastAnswerModel = conversation?.messages.findLast((m) => m.role === "assistant" && m.model)?.model ?? null;
   const known = (key: string | null) => (key && (models.length === 0 || models.some((m) => m.key === key)) ? key : null);
-  const model = known(picked) ?? known(lastAnswerModel) ?? lastPicked;
+  const model = known(picked) ?? known(chatModel(id)) ?? known(lastAnswerModel) ?? lastPicked;
+  const picker = pickerState(models, model, switchReason(usage));
   const pickModel = (key: string) => {
     setPicked(key);
     setModel(key);
@@ -154,14 +162,15 @@ export function ChatView({ id, onNewChat }: { id: string; onNewChat(): void }) {
             <ArrowDownIcon width={16} height={16} />
           </button>
         )}
+        <SwitchNotice model={model} />
         <Composer
           onSend={(content) => void send(id, content, model)}
           onStreamAction={actOnStream}
           streamPhase={live?.phase}
           disabledReason={stream && !live ? BUSY_ELSEWHERE : live ? null : limitReason(usage)}
           focusKey={id}
-          models={models}
-          model={model}
+          models={picker.models}
+          model={picker.model}
           onModelChange={pickModel}
         />
         <div className="composer-foot">

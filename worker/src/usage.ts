@@ -9,6 +9,10 @@
  * A call is recorded before it is sent, as a reservation sized from the request (input size plus
  * max_tokens), and settled to its real cost once the reply's `usage` has streamed through. So two
  * questions sent at once both count, and a reply that never reports usage keeps its estimate.
+ *
+ * The same ledger counts questions to the expensive models (Gemma and GLM). One question can make
+ * several calls (a follow-up rewrite, the parts of a long summary), so the app sends one id with all
+ * of them, and the first call decides which model answers the whole question.
  */
 
 /** Neurons per million tokens [input, output]: developers.cloudflare.com/workers-ai/platform/pricing (2026-11-18). */
@@ -17,6 +21,10 @@ export const NEURON_RATES: Record<string, readonly [number, number]> = {
   "@cf/zai-org/glm-4.7-flash": [5500, 36400],
   "@cf/ibm-granite/granite-4.0-h-micro": [1542, 10158],
 };
+/** The cheap model that answers once a user, or everyone together, is out of premium questions. */
+export const FALLBACK_MODEL = "@cf/ibm-granite/granite-4.0-h-micro";
+export const isPremium = (model: string) => model !== FALLBACK_MODEL;
+
 const FALLBACK_RATE = [9091, 36400] as const; // unknown model: the most expensive of each
 
 export const WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -67,6 +75,25 @@ export interface UsageSummary {
 
 export type ReserveResult = { ok: true; id: string } | { ok: false; summary: UsageSummary };
 
+/** Why a question was moved to the fallback model: the user's own count, or the shared pool. */
+export type SwitchReason = "user" | "everyone";
+
+export interface PremiumSummary {
+  /** Premium questions a user may ask in any 24 hours, and how many they have asked. */
+  limit: number;
+  used: number;
+  /** When the oldest of them drops out of the window (ISO), or null with none used. */
+  nextFreeAt: string | null;
+}
+
+/** What `admit` needs to choose the model for a question. */
+export interface AdmitRequest {
+  question: string;
+  limit: number;
+  /** False once everyone together has used the shared premium pool. */
+  poolOpen: boolean;
+}
+
 /** The part of Durable Object SQL storage (`ctx.storage.sql`) the ledger uses. */
 export interface SqlLike {
   exec(query: string, ...bindings: (string | number | null)[]): { toArray(): Record<string, unknown>[] };
@@ -85,10 +112,42 @@ export class UsageLedger {
       settled INTEGER NOT NULL DEFAULT 0
     )`);
     sql.exec("CREATE INDEX IF NOT EXISTS calls_at ON calls (at)");
+    // One row per question that asked for a premium model. `switched` is null when it got one.
+    sql.exec(`CREATE TABLE IF NOT EXISTS questions (
+      id TEXT PRIMARY KEY,
+      at INTEGER NOT NULL,
+      switched TEXT
+    )`);
   }
 
   private prune(at: number) {
     this.sql.exec("DELETE FROM calls WHERE at <= ?", at - WINDOW_MS);
+    this.sql.exec("DELETE FROM questions WHERE at <= ?", at - WINDOW_MS);
+  }
+
+  premium(at: number, limit: number): PremiumSummary {
+    this.prune(at);
+    const row = this.sql.exec("SELECT COUNT(*) AS n, MIN(at) AS first FROM questions WHERE switched IS NULL").toArray()[0];
+    const used = Number(row?.n ?? 0);
+    return { limit, used, nextFreeAt: used ? new Date(Number(row.first) + WINDOW_MS).toISOString() : null };
+  }
+
+  /**
+   * Decides whether a question that asked for a premium model gets one: null for yes, else why not.
+   * Later calls for the same question get the same answer, so one reply never mixes two models.
+   */
+  admit(at: number, { question, limit, poolOpen }: AdmitRequest): SwitchReason | null {
+    const { used } = this.premium(at, limit);
+    const known = this.sql.exec("SELECT switched FROM questions WHERE id = ?", question).toArray()[0];
+    if (known) return known.switched == null ? null : (String(known.switched) as SwitchReason);
+    const switched: SwitchReason | null = used >= limit ? "user" : poolOpen ? null : "everyone";
+    this.sql.exec("INSERT INTO questions (id, at, switched) VALUES (?, ?, ?)", question, at, switched);
+    return switched;
+  }
+
+  /** Gives a question back when one of its calls never ran, so a failure doesn't use one up. */
+  forget(question: string) {
+    this.sql.exec("DELETE FROM questions WHERE id = ?", question);
   }
 
   summary(at: number, limit: number): UsageSummary {
@@ -142,6 +201,9 @@ export interface UsageClient {
   settle(id: string, neurons: number): Promise<void>;
   cancel(id: string): Promise<void>;
   summary(limit: number, at: number): Promise<UsageSummary>;
+  admit(request: AdmitRequest, at: number): Promise<SwitchReason | null>;
+  forget(question: string): Promise<void>;
+  premium(limit: number, at: number): Promise<PremiumSummary>;
 }
 
 /** The parts of a Durable Object namespace binding used here (no @cloudflare/workers-types dependency). */
@@ -162,6 +224,9 @@ export function usageClient(ns: DurableObjectNamespaceLike, user: string): Usage
     settle: async (id, neurons) => { await call("settle", { id, neurons }); },
     cancel: async (id) => { await call("cancel", { id }); },
     summary: (limit, at) => call("summary", { limit, at }),
+    admit: async (request, at) => (await call<{ switched: SwitchReason | null }>("admit", { ...request, at })).switched,
+    forget: async (question) => { await call("forget", { question }); },
+    premium: (limit, at) => call("premium", { limit, at }),
   };
 }
 
@@ -182,6 +247,9 @@ export class UserUsage {
       case "settle": this.ledger.settle(String(b.id), num("neurons")); return ok({});
       case "cancel": this.ledger.cancel(String(b.id)); return ok({});
       case "summary": return ok(this.ledger.summary(num("at"), num("limit")));
+      case "admit": return ok({ switched: this.ledger.admit(num("at"), { question: String(b.question), limit: num("limit"), poolOpen: b.poolOpen === true }) });
+      case "forget": this.ledger.forget(String(b.question)); return ok({});
+      case "premium": return ok(this.ledger.premium(num("at"), num("limit")));
       default: return new Response("not found", { status: 404 });
     }
   }

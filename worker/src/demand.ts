@@ -6,6 +6,7 @@
  *   cap_hits   one row per user, UTC day and kind: "user" (their own 24-hour budget) or
  *              "allocation" (the account's free daily Workers AI allocation, used up for everyone)
  *   interest   one row per user who clicked "Notify me", with the email from their sign-in token
+ *   want_more  one row per user who answered "Would you want more Gemma?", with their latest yes/no
  *
  * Nothing here holds questions, answers or files.
  */
@@ -23,6 +24,8 @@ export interface DemandSummary {
   interestedAfterCapHit30d: number;
   /** Newest first. */
   list: { email: string | null; at: string }[];
+  /** Latest answers to "Would you want more Gemma?", one per user. */
+  wantMore: { yes: number; no: number };
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -41,6 +44,21 @@ export class DemandLedger {
       email TEXT,
       at INTEGER NOT NULL
     )`);
+    sql.exec(`CREATE TABLE IF NOT EXISTS want_more (
+      uid TEXT PRIMARY KEY,
+      want INTEGER NOT NULL,
+      at INTEGER NOT NULL
+    )`);
+  }
+
+  /** Once per user: a later answer replaces the earlier one. */
+  wantMore(uid: string, want: boolean, at: number) {
+    this.sql.exec(
+      "INSERT INTO want_more (uid, want, at) VALUES (?, ?, ?) ON CONFLICT(uid) DO UPDATE SET want = excluded.want, at = excluded.at",
+      uid,
+      want ? 1 : 0,
+      at,
+    );
   }
 
   /** Once per user, day and kind: hitting the limit ten times in a day is one hit. */
@@ -71,6 +89,10 @@ export class DemandLedger {
         .exec("SELECT email, at FROM interest ORDER BY at DESC")
         .toArray()
         .map((r) => ({ email: r.email == null ? null : String(r.email), at: new Date(Number(r.at)).toISOString() })),
+      wantMore: {
+        yes: count("SELECT COUNT(*) AS n FROM want_more WHERE want = 1"),
+        no: count("SELECT COUNT(*) AS n FROM want_more WHERE want = 0"),
+      },
     };
   }
 
@@ -84,6 +106,7 @@ export class DemandLedger {
 export interface DemandClient {
   capHit(uid: string, kind: CapKind, at: number): Promise<void>;
   interest(uid: string, email: string | null, at: number): Promise<void>;
+  wantMore(uid: string, want: boolean, at: number): Promise<void>;
   summary(at: number): Promise<DemandSummary>;
 }
 
@@ -97,6 +120,7 @@ export function demandClient(ns: DurableObjectNamespaceLike): DemandClient {
   return {
     capHit: async (uid, kind, at) => { await call("cap-hit", { uid, kind, at }); },
     interest: async (uid, email, at) => { await call("interest", { uid, email, at }); },
+    wantMore: async (uid, want, at) => { await call("want-more", { uid, want, at }); },
     summary: (at) => call("summary", { at }),
   };
 }
@@ -119,6 +143,9 @@ export class Demand {
         return ok({});
       case "interest":
         this.ledger.interest(String(b.uid), typeof b.email === "string" ? b.email : null, at);
+        return ok({});
+      case "want-more":
+        this.ledger.wantMore(String(b.uid), b.want === true, at);
         return ok({});
       case "summary":
         return ok(this.ledger.summary(at));

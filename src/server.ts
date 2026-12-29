@@ -30,7 +30,7 @@ import {
   documentIdCounts,
 } from "./retrieval/vectorStore.js";
 import { ANSWER_MODELS, DEFAULT_MODEL, isModelKey, type ModelKey } from "./generation/models.js";
-import { fetchProxyUsage, sendProxyInterest } from "./generation/llm.js";
+import { fetchProxyUsage, newQuestionRun, sendProxyInterest, sendProxyWantMore } from "./generation/llm.js";
 import {
   createSpace,
   deleteSpace,
@@ -66,6 +66,8 @@ import type { streamedStatus } from "./rag.js";
 type backendStatus =
   | { type: "step"; step: streamedStatus["step"] }
   | { type: "sources"; sources: Citation[] }
+  /** Sent once, before the first token: the model that is really answering. */
+  | { type: "model"; model: ModelKey }
   | { type: "token"; text: string }
   | { type: "error"; message: string }
   | { type: "done" };
@@ -308,6 +310,7 @@ app.post("/query", route(async (req: Request, res: Response) => {
     // Without a spaceId the search covers every Space (evaluation scripts rely on this).
     spaceId: typeof body.spaceId === "string" ? body.spaceId : undefined,
     model: body.model as ModelKey | undefined,
+    questionRun: newQuestionRun(),
   };
 
   const wantStream = body.stream === true;
@@ -623,6 +626,10 @@ async function answerInChat({ res, conversation, content, model, controller, wan
 
   // Disconnect cancellation is registered before loading/saving the conversation.
 
+  // The proxy may answer with Granite instead (free limits), so save the model that really ran.
+  const questionRun = newQuestionRun();
+  const usedModel = () => questionRun.answeredBy ?? model;
+
   let tokens: AsyncGenerator<string>;
   let citations: Citation[];
   try {
@@ -631,18 +638,19 @@ async function answerInChat({ res, conversation, content, model, controller, wan
       signal: controller.signal,
       spaceId: conversation.spaceId,
       model,
+      questionRun,
       onStep
     }));
     // Plain text has no error lines, so its headers wait until the answer has really started.
     if (!wantsNdjson) tokens = await afterFirstToken(tokens);
   } catch (e) {
     if (controller.signal.aborted) {
-      await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model }, replaces);
+      await appendMessage(conversation.id, { role: "assistant", content: "", citations: [], status: "interrupted", model: usedModel() }, replaces);
       if (wantsNdjson && !res.writableEnded) res.end();
       return;
     }
     const msg = reportFailure(`[answer] conversation ${conversation.id}`, e);
-    await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model, failedReason: msg }, replaces);
+    await appendMessage(conversation.id, { role: "assistant", content: "", status: "error", model: usedModel(), failedReason: msg }, replaces);
     if (wantsNdjson) {
       await send({ type: "error", message: `Failed to answer question: ${msg}` });
       res.end();
@@ -669,6 +677,7 @@ async function answerInChat({ res, conversation, content, model, controller, wan
   try {
     for await (const token of tokens) {
       if (controller.signal.aborted) break;
+      if (wantsNdjson && !answer) await send({ type: "model", model: usedModel() });
       answer += token;
       if (wantsNdjson) await send({ type: "token", text: token });
       else if (!res.write(token)) await drainOrClose(res);
@@ -687,7 +696,7 @@ async function answerInChat({ res, conversation, content, model, controller, wan
     }
   } finally {
     try {
-      await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model, failedReason: msg || null }, replaces);
+      await appendMessage(conversation.id, { role: "assistant", content:answer, citations, status, model: usedModel(), failedReason: msg || null }, replaces);
     } catch (e) {
       // e.g. the chat was deleted while answering. The response is already under way,
       // so there's no status left to report this with.
@@ -739,6 +748,24 @@ app.post(
     if (!user) return void res.status(404).json({ error: "not available without sign-in" });
     try {
       const sent = await sendProxyInterest(user.accessToken);
+      if (!sent) return void res.status(404).json({ error: "not available without the LocalCortex proxy" });
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(502).json({ error: reportFailure("[usage]", e) });
+    }
+  }),
+);
+
+// The answer to "Would you want more Gemma?" under the switch notice: a yes or no, nothing else.
+app.post(
+  "/usage/want-more",
+  route(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return void res.status(404).json({ error: "not available without sign-in" });
+    const want = (req.body as { want?: unknown } | undefined)?.want;
+    if (typeof want !== "boolean") return void res.status(400).json({ error: "want must be true or false" });
+    try {
+      const sent = await sendProxyWantMore(user.accessToken, want);
       if (!sent) return void res.status(404).json({ error: "not available without the LocalCortex proxy" });
       res.json({ ok: true });
     } catch (e) {

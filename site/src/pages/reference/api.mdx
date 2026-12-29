@@ -229,6 +229,7 @@ curl -N -X POST localhost:3000/conversations/$CID/messages \
 {"type":"step","step":"context"}
 {"type":"step","step":"generate"}
 {"type":"sources","sources":[{"source":"handbook.pdf","page":4}]}
+{"type":"model","model":"gemma-4-26b"}
 {"type":"token","text":"After five years you get"}
 {"type":"token","text":" 20 days…"}
 {"type":"done"}
@@ -241,6 +242,7 @@ curl -N -X POST localhost:3000/conversations/$CID/messages \
 |---|---|
 | `step` | A stage started: `rewrite`, `search`, `rerank`, `context` or `generate`. Stages that don't apply are skipped (a first question has no `rewrite`). |
 | `sources` | The documents (and PDF pages) whose text went into the prompt, each once. Sent before the first word. |
+| `model` | The model that is answering, sent before the first word. It can differ from the one you asked for: see [When Granite takes over](/accounts#when-granite-takes-over). |
 | `token` | The next piece of the answer. |
 | `error` | Something failed. In NDJSON mode the headers are already sent, so even early failures arrive as an `error` line, not a `503`. |
 | `done` | The answer finished. |
@@ -359,7 +361,7 @@ The answer models the app offers, and the default.
   "models": [
     { "key": "gemma-4-26b", "label": "Gemma 4 26B", "description": "Most accurate" },
     { "key": "glm-4.7-flash", "label": "GLM 4.7 Flash", "description": "Slower on long answers" },
-    { "key": "granite-4.0-micro", "label": "Granite 4.0 Micro", "description": "Fastest, cheapest" }
+    { "key": "granite-4.0-micro", "label": "Granite 4.0 Micro", "description": "Lighter, less accurate" }
   ],
   "default": "gemma-4-26b"
 }
@@ -381,11 +383,20 @@ Your usage budget, read from the [Worker](/reference/worker). Sent with `cache-c
   "nextFreeAt": "2026-12-17T09:12:00.000Z",
   "clearAt": "2026-12-17T15:40:00.000Z",
   "calls": 5,
-  "byModel": { "Gemma 4 26B": 64.2 }
+  "byModel": { "Gemma 4 26B": 64.2 },
+  "premium": { "limit": 3, "used": 2, "nextFreeAt": "2026-12-17T09:12:00.000Z", "switched": null }
 }
 ```
 
+`premium` covers Gemma and GLM questions. `switched` is `"user"` when you've used your own, `"everyone"` when the shared half is used up, otherwise `null`.
+
 Returns `{ "enabled": false }` when answers don't go through the Worker (login off, or direct Cloudflare mode); the app then hides the usage meter. `502` if the Worker couldn't be asked.
+
+</ApiRoute>
+
+<ApiRoute method="POST" path="/usage/want-more">
+
+Records whether you'd want more Gemma questions. Body: `{ "want": true }` or `{ "want": false }`. `400` if `want` isn't a boolean, `404` when answers don't go through the Worker, `502` if the Worker couldn't save it.
 
 </ApiRoute>
 

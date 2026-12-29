@@ -33,7 +33,7 @@ export interface RetrieveOptions {
   collection?: string;
   /** Only search this Space's chunks (payload.spaceId). Undefined: the whole collection. */
   spaceId?: string;
-  /** "dense" (default, per retrievalConfig.mode) is pure cosine-similarity search;
+  /** Defaults to retrievalConfig.mode ("hybrid"). "dense" is pure cosine-similarity search;
    * "hybrid" fuses dense + BM25 sparse in Qdrant (see scripts/evaluate-retrieval.ts's
    * --mode flag for comparing the two).
    * In hybrid mode scoreThreshold gates the whole result via a dense probe (fused scores

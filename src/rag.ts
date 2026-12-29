@@ -1,7 +1,7 @@
 import { smallTalkReply } from "./generation/greeting.js";
 import { retrieve, type RetrievedChunk, type RetrieveOptions } from "./retrieval/retriever.js";
 import { buildPrompt, type HistoryMessage } from "./generation/promptBuilder.js";
-import { generate, generateStream, LEGACY_RAG_SYSTEM_PROMPT } from "./generation/llm.js";
+import { generate, generateStream, LEGACY_RAG_SYSTEM_PROMPT, type QuestionRun } from "./generation/llm.js";
 import { PARTIAL_ANSWER_SYSTEM_PROMPT, C_SYSTEM_PROMPT, type PromptVariant } from "./generation/promptVariants.js";
 import { needsRewrite, rewriteFollowUp } from "./generation/rewrite.js";
 import { countTokens } from "./generation/tokens.js";
@@ -43,6 +43,8 @@ export interface AskOptions extends Omit<RetrieveOptions, "previousQuestion"> {
   onStep?(event: streamedStatus): void;
   /** Answer model key (src/generation/models.ts); the default model when omitted. */
   model?: ModelKey;
+  /** Shared by every model call for this question; `answeredBy` is filled in as it runs. */
+  questionRun?: QuestionRun;
 }
 
 export interface AnswerResult {
@@ -99,7 +101,7 @@ export async function retrieveForQuestion(
   question: string,
   options: AskOptions = {},
 ): Promise<RetrieveForQuestionResult> {
-  const { history = [], signal, answerProfile, onStep, temperature: _temperature, promptVariant: requestedVariant, model: _model, ...retrieveOptions } = options;
+  const { history = [], signal, answerProfile, onStep, temperature: _temperature, promptVariant: requestedVariant, model, questionRun, ...retrieveOptions } = options;
   const settings = answerSettings(answerProfile);
   const promptVariant = requestedVariant ?? settings.promptVariant;
   const requestedTopK = retrieveOptions.topK;
@@ -163,7 +165,11 @@ export async function retrieveForQuestion(
       "type":"step",
       "step": "rewrite"
       });
-      searchQuestion = (await rewriteFollowUp(history, question, signal)) ?? undefined;
+      searchQuestion = (await rewriteFollowUp(history, question, signal, {
+        // Granite questions aren't counted, so their rewrite mustn't use up a Gemma one.
+        ...(model === "granite-4.0-micro" ? { model } : {}),
+        ...(questionRun ? { question: { id: questionRun.id } } : {}),
+      })) ?? undefined;
       signal?.throwIfAborted();
     } 
     
@@ -266,7 +272,7 @@ export async function answerQuestion(
     "type":"step",
     "step":"generate"
   })
-  const answer = await generate(prompt, { signal: opts.signal, system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) });
+  const answer = await generate(prompt, { signal: opts.signal, system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, question: opts.questionRun, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) });
   return { answer, chunks, citations: buildCitations(chunks) };
 }
 
@@ -300,7 +306,7 @@ export async function answerQuestionStream(
     "step":"generate"
   })
   return {
-    tokens: generateStream(prompt, opts.signal, { system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) }),
+    tokens: generateStream(prompt, opts.signal, { system: systemPrompt, maxTokens: answerConfig.maxOutputTokens, model: opts.model, question: opts.questionRun, ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}) }),
     citations: buildCitations(chunks),
   };
 }
@@ -322,5 +328,5 @@ async function summarySetup(question: string, opts: AskOptions, stream: boolean)
   const plan = await planSummary(question, opts.history ?? [], { collection, spaceId: opts.spaceId });
   if (!plan) return null;
   if (plan.kind === "message") return messageSetup(plan.text);
-  return prepareSummary(plan.doc, question, { collection, stream, signal: opts.signal, model: opts.model });
+  return prepareSummary(plan.doc, question, { collection, stream, signal: opts.signal, model: opts.model, questionRun: opts.questionRun });
 }

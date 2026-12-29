@@ -12,6 +12,10 @@ FIREBASE_PROJECT_ID = "localcortex-6e406"
 USER_NEURON_LIMIT = "400"
 # Neurons for all users together in any 24 hours: headroom under the free 10,000.
 GLOBAL_NEURON_LIMIT = "9000"
+# Gemma and GLM questions per user in any 24 hours; after that Granite answers.
+USER_PREMIUM_QUESTIONS = "3"
+# Once all users together have used this many neurons in 24 hours, everyone gets Granite.
+PREMIUM_POOL_NEURONS = "4500"
 MAX_OUTPUT_TOKENS = "1024"
 
 # Per-user neuron ledger (worker/src/usage.ts): one SQLite-backed Durable Object per user.

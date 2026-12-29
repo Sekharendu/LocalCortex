@@ -30,7 +30,7 @@ export const ANSWER_MODELS = {
   "granite-4.0-micro": {
     id: "@cf/ibm-granite/granite-4.0-h-micro",
     label: "Granite 4.0 Micro",
-    description: "Fastest, cheapest",
+    description: "Lighter, less accurate",
     extra: {},
   },
 } as const satisfies Record<string, AnswerModel>;
@@ -39,6 +39,11 @@ export type ModelKey = keyof typeof ANSWER_MODELS;
 
 export function isModelKey(value: unknown): value is ModelKey {
   return typeof value === "string" && Object.hasOwn(ANSWER_MODELS, value);
+}
+
+/** The key of a Cloudflare model id, or undefined for one this app doesn't offer. */
+export function modelKeyOf(id: string | null): ModelKey | undefined {
+  return (Object.keys(ANSWER_MODELS) as ModelKey[]).find((key) => ANSWER_MODELS[key].id === id);
 }
 
 /** GENERATION_MODEL picks the default by key; Gemma otherwise. */

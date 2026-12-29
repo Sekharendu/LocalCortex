@@ -5,6 +5,7 @@ import { createAnswerReveal } from "../lib/answerReveal";
 import { startTurn, withUnsavedQuestion } from "../lib/turn";
 import { splitErrorFooter, streamingAnswerText } from "../lib/format";
 import type { AnswerModel, Citation, Conversation, ConversationSummary, Message, Space, stepName } from "../types";
+import { saveChatModel } from "../lib/chatModel";
 
 /** Fired on window when the API answers again after being unreachable. */
 export const API_BACK_EVENT = "localcortex:api-back";
@@ -241,6 +242,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         setStream((s) => s && { ...s, phase });
       };
       setFailures((f) => without(f, id));
+      saveChatModel(id, model);
       const question = localMessage("user", content);
       const { earlierIds } = startTurn(conversationsRef.current[id]?.messages ?? [], question, retry);
       setConversations((all) => {
@@ -252,6 +254,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       let text = "";
       let citations: Citation[] = [];
       let failed: string | null = null;
+      let answeredBy = model; // the proxy may use Granite instead
       try {
         try {
           const res = await api.sendMessage(id, content, model, controller.signal, retry);
@@ -259,6 +262,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
           void refreshChats(); // the server titles a new chat before it starts streaming
           for await (const event of res.events) {
             if (controller.signal.aborted) break;
+            if(event.type == "model") answeredBy = event.model;
             if(event.type == "token") text += event.text;
             if(event.type == "sources") {
               citations = event.sources;
@@ -279,7 +283,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         if (interrupted) {
           // The server saves the received partial answer after disconnect. Mirror it
           // locally instead of racing the save with a refetch.
-          appendLocal(id, localMessage("assistant", answerText, { citations, status: "interrupted", model }));
+          appendLocal(id, localMessage("assistant", answerText, { citations, status: "interrupted", model: answeredBy }));
           return;
         }
 
@@ -309,7 +313,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           if (streamRef.current !== active) return;
           const cutOff = failed !== null || answer.error !== null;
-          if (answerText) appendLocal(id, localMessage("assistant", answerText, { citations, model, status: cutOff ? "interrupted" : null }));
+          if (answerText) appendLocal(id, localMessage("assistant", answerText, { citations, model: answeredBy, status: cutOff ? "interrupted" : null }));
           setFailures((f) => ({ ...f, [id]: failed ?? answer.error ?? messageOf(e) }));
         }
       } finally {
@@ -376,6 +380,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       setStream(null);
     }
     const spaceId = conversationsRef.current[id]?.spaceId ?? chatsRef.current.find((c) => c.id === id)?.spaceId;
+    saveChatModel(id, null);
     setChats((list) => list.filter((c) => c.id !== id));
     setConversations((all) => without(all, id));
     setLoadState((s) => without(s, id));
