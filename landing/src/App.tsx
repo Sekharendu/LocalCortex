@@ -9,6 +9,7 @@ import { Race } from "./sections/Race";
 import { Measured } from "./sections/Measured";
 import { Library } from "./sections/Library";
 import { Manifesto } from "./sections/Manifesto";
+import { TryIt } from "./sections/TryIt";
 import { Close } from "./sections/Close";
 
 export function App() {
@@ -31,8 +32,9 @@ export function App() {
       <Nav />
       <main>
         <Stage />
-        <Reads />
+        <TryIt />
         <Spaces />
+        <Reads />
         <Race />
         <Measured />
         <Library />

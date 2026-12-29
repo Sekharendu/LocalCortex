@@ -13,7 +13,7 @@ export function Measured() {
   return (
     <section id="measured" className="sheet dark sheet-up" data-theme="dark">
       <div className="wrap">
-        <SectionHead n="05" title="What we measured" tag={`FULL MODEL RUN · ${fullRun.date.toUpperCase()}`} />
+        <SectionHead n="06" title="What we measured" tag={`FULL MODEL RUN · ${fullRun.date.toUpperCase()}`} />
         <h2 className="display">
           Numbers from real runs, <span className="grad-text">with their caveats attached.</span>
         </h2>

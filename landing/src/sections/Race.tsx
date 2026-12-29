@@ -125,7 +125,7 @@ const LABEL_OFF: Record<Checkpoint["side"], { dx: number; dy: number; anchor: "s
 const DESKTOP_MOTION = "(min-width: 861px) and (prefers-reduced-motion: no-preference)";
 
 /**
- * //04 — one question driven around the route it really takes. Scroll drives the car; the track
+ * //05 — one question driven around the route it really takes. Scroll drives the car; the track
  * lays itself down just ahead of it; checkpoints light as it passes. A second car (an off-topic
  * question) follows and is waved into the pit lane at the gate. Phones and reduced motion get the
  * same route as a list.
@@ -264,7 +264,7 @@ export function Race() {
     <section ref={ref} id="race" className="sheet dark sheet-up race" data-theme="dark">
       <div ref={pinRef} className="race-pin">
         <div className="wrap race-wrap">
-          <SectionHead n="04" title="Follow one answer" tag="THE ROUTE OF A QUESTION" />
+          <SectionHead n="05" title="Follow one answer" tag="THE ROUTE OF A QUESTION" />
 
           <div className="race-stage" onMouseLeave={() => setHover(null)}>
             <svg className="race-svg" viewBox="0 0 1200 500" role="img" aria-label="The route a question takes, from your machine to Cloudflare and back">
@@ -301,7 +301,7 @@ export function Race() {
 
               <g className="garage hoverable" {...hoverProps("garage")} role="button" aria-label={`${GARAGE.name}: ${GARAGE.value}`}>
                 <text x="24" y="482">
-                  ⌂ GARAGE · files indexed earlier · //02
+                  ⌂ GARAGE · files indexed earlier · //04
                 </text>
               </g>
 

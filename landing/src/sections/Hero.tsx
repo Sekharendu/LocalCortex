@@ -38,8 +38,8 @@ export function Hero({ artSlot }: { artSlot: ReactNode }) {
             <a className="btn btn-ink" href={links.quickstart} {...newTab(links.quickstart)}>
               <Scramble text="Run it locally" /> <span aria-hidden>→</span>
             </a>
-            <a className="btn btn-line" href="#privacy" onClick={(e) => (e.preventDefault(), scrollToId("privacy"))}>
-              <Scramble text="Where your data goes" /> <span aria-hidden>↓</span>
+            <a className="btn btn-line" href="#try" onClick={(e) => (e.preventDefault(), scrollToId("try"))}>
+              <Scramble text="Try it in your browser" /> <span aria-hidden>↓</span>
             </a>
           </motion.div>
           <motion.a className="research" href={links.quality} {...newTab(links.quality)} {...rise(4)}>
