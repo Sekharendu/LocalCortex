@@ -2,3 +2,6 @@
 # PDF's byte offsets on a Windows checkout).
 *.pdf binary
 *.docx binary
+
+# Evaluation reports are output, not source: keep them out of the GitHub language bar.
+eval/**/*.html linguist-generated
