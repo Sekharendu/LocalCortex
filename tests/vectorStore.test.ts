@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { QdrantClient } from "@qdrant/js-client-rest";
 import {
   ensureCollection,
@@ -33,6 +33,23 @@ afterAll(async () => {
   if (!qdrantUp) return;
   await client.deleteCollection(TEST_COLLECTION).catch(() => {});
 });
+
+test.skipIf(!qdrantUp)("uploads that arrive together can all create the collection", async () => {
+  const fresh = `${TEST_COLLECTION}-parallel`;
+  // A second copy of the module stands in for a second API process.
+  vi.resetModules();
+  const other = await import("../src/retrieval/vectorStore.js");
+  try {
+    for (let round = 0; round < 3; round++) {
+      await client.deleteCollection(fresh).catch(() => {});
+      await Promise.all(Array.from({ length: 10 }, (_, i) => (i % 2 ? other.ensureCollection(fresh) : ensureCollection(fresh))));
+      const info = await client.getCollection(fresh);
+      expect(info.payload_schema).toHaveProperty("spaceId");
+    }
+  } finally {
+    await client.deleteCollection(fresh).catch(() => {});
+  }
+}, 60_000);
 
 // Build a sparse unit-ish dense vector at the given axis (axis < DIM). All other entries 0.
 function vecAt(axis: number): number[] {

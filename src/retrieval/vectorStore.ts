@@ -127,14 +127,30 @@ export interface HybridSearchOptions {
  *   `client.createPayloadIndex(name, { field_name: "documentId", field_schema: "keyword" })`
  * Skipped for now as a premature optimization; Qdrant filters without an index too.
  */
-export async function ensureCollection(name: string): Promise<void> {
+export function ensureCollection(name: string): Promise<void> {
+  // Uploads that arrive together share one creation instead of racing for it.
+  let pending = creating.get(name);
+  if (!pending) {
+    pending = createIfMissing(name).finally(() => creating.delete(name));
+    creating.set(name, pending);
+  }
+  return pending;
+}
+
+const creating = new Map<string, Promise<void>>();
+
+async function createIfMissing(name: string): Promise<void> {
   try {
-    const exists = await client.collectionExists(name);
-    if (exists.exists === true) return;
-    await client.createCollection(name, {
-      vectors: { [DENSE_VECTOR_NAME]: { size: embedConfig.dim, distance: "Cosine" } },
-      sparse_vectors: { [SPARSE_VECTOR_NAME]: { modifier: "idf" } },
-    });
+    if ((await client.collectionExists(name)).exists) return;
+    try {
+      await client.createCollection(name, {
+        vectors: { [DENSE_VECTOR_NAME]: { size: embedConfig.dim, distance: "Cosine" } },
+        sparse_vectors: { [SPARSE_VECTOR_NAME]: { modifier: "idf" } },
+      });
+    } catch (e) {
+      // Another process may have created it since the check.
+      if (!(await client.collectionExists(name)).exists) throw e;
+    }
     await ensureSpaceIndex(name);
   } catch (e) {
     throw failed(`Failed to ensure collection '${name}'`, e);
