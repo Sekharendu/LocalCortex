@@ -3340,6 +3340,12 @@ button.ad-icon-btn:disabled {
   min-height: 0;
   padding: 24px 16px 6vh;
   overflow: auto;
+  /* The app's chat-list scrollbar: thin, shown only on hover. */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.ad-empty:hover {
+  scrollbar-color: var(--ad-border-strong) transparent;
 }
 .ad-empty-inner {
   display: flex;

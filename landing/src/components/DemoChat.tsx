@@ -37,6 +37,8 @@ function stepsFor(turn: DemoTurn): Step[] {
   return steps;
 }
 
+const EMPTY_CHIPS = 3;
+
 /** Questions that can be asked now: not asked yet, and a follow-up only once its first question is answered. Hidden ones are typed-only. */
 export function offered(turns: DemoTurn[], asked: string[], busy: boolean) {
   const answered = busy ? asked.slice(0, -1) : asked;
@@ -236,9 +238,11 @@ export function DemoChat() {
   const empty = asked.length === 0;
   const rail = !sidebarOpen && !drawer;
 
+  // A new chat offers only the first few questions, so its screen fits without a scrollbar; the rest appear once one is asked.
+  const shown = empty ? chips.slice(0, EMPTY_CHIPS) : chips;
   const suggestions = (
     <div className="ad-suggest" role="group" aria-label="Questions you can ask">
-      {chips.map((t) => (
+      {shown.map((t) => (
         <button key={t.id} type="button" className="ad-suggest-chip" disabled={busy} onClick={() => ask(t.id)}>
           {t.after ? <span className="ad-suggest-tag">follow-up</span> : null}
           {t.question}
