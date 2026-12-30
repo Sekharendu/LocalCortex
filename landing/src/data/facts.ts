@@ -53,9 +53,9 @@ export const fullRun = {
   questions: 1676,
   sets: "QASPER (871) + RAGBench ordinary PDFs (805)",
   rows: [
-    { model: "Gemma 4 26B", right: 1108, graded: 1672, pct: 66, withChunkPct: 73, seconds: 3.1, refusedPct: 15.0 },
-    { model: "GLM 4.7 Flash", right: 982, graded: 1672, pct: 59, withChunkPct: 65, seconds: 4.6, refusedPct: 10.8 },
-    { model: "Granite 4.0 Micro", right: 881, graded: 1674, pct: 53, withChunkPct: 58, seconds: 2.7, refusedPct: 22.3 },
+    { model: "Gemma 4 26B", right: 1108, graded: 1672, pct: 66, seconds: 3.1 },
+    { model: "GLM 4.7 Flash", right: 982, graded: 1672, pct: 59, seconds: 4.6 },
+    { model: "Granite 4.0 Micro", right: 881, graded: 1674, pct: 53, seconds: 2.7 },
   ],
 };
 
@@ -64,16 +64,6 @@ export const fullRun = {
 // 401 of 471 with the passage in the top 10, eval/final-test-20261117/README.md.
 export const passageFound = { pct: 84, top: 10, questions: 1580, heldOut: { questions: 471, pct: 85 } };
 
-// AGENTS.md / docs measuring-quality.mdx — the first version, answering with local llama3 on CPU.
-export const v1 = {
-  label: "V1 · local llama3 on a laptop CPU · Sep 2026",
-  items: [
-    { value: "61/62", text: "answers read by hand and judged correct" },
-    { value: "14/14", text: "questions that should be refused were refused" },
-    { value: "10/10", text: "questions about missing topics refused (hallucination test)" },
-    { value: "105/113", text: "questions with the right passage ranked first" },
-  ],
-};
 
 // data/answer-style-2026-09-25T17-12-42-074Z.json (row 1) and
 // data/rerank-compare-2026-11-24T12-13-21-089Z.json (handbook set, first question).
