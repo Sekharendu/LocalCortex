@@ -48,7 +48,7 @@ export function Close() {
               ))}
             </div>
           </div>
-          <p className="close-note">Needs Docker with Compose v2. Answers run on LocalCortex's hosted Cloudflare account, so there's no token to set up: just sign in. The first run downloads about 2 GB, once; after that your files are handled offline, and only answers need the internet.</p>
+          <p className="close-note">Needs Docker with Compose v2. The first run downloads about 2 GB, once. Then sign in: answers use LocalCortex's hosted Cloudflare account, so there's no token to set up.</p>
         </div>
         <a className="round-cta" href={links.quickstart} {...newTab(links.quickstart)}>
           <StarMark size={22} />

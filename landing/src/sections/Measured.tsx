@@ -1,6 +1,6 @@
 import { motion } from "motion/react";
 import { Odometer, SectionHead } from "../components/Text";
-import { fullRun, links, newTab, passageFound, v1 } from "../data/facts";
+import { fullRun, links, newTab, passageFound } from "../data/facts";
 
 export function Measured() {
   const g = fullRun.rows[0];
@@ -39,9 +39,7 @@ export function Measured() {
             <span role="columnheader">answer model</span>
             <span role="columnheader">right / graded</span>
             <span role="columnheader">grade</span>
-            <span role="columnheader">grade when found</span>
             <span role="columnheader">avg time</span>
-            <span role="columnheader">refused</span>
           </div>
           {fullRun.rows.map((r, i) => (
             <motion.div
@@ -59,25 +57,9 @@ export function Measured() {
                 <i style={{ width: `${r.pct}%` }} />
                 <b>{r.pct}%</b>
               </span>
-              <span role="cell" data-label="grade when found">{r.withChunkPct}%</span>
               <span role="cell" data-label="avg time">{r.seconds} s</span>
-              <span role="cell" data-label="refused">{r.refusedPct.toFixed(1)}%</span>
             </motion.div>
           ))}
-        </div>
-
-        <div className="v1">
-          <div className="v1-head">
-            <span className="label-dark">[ HISTORICAL ]</span> {v1.label}
-          </div>
-          <div className="v1-grid">
-            {v1.items.map((it, i) => (
-              <div key={it.text} className="v1-cell">
-                <Odometer value={it.value} className="odo-mid" delay={i * 120} />
-                <span className="odo-k">{it.text}</span>
-              </div>
-            ))}
-          </div>
         </div>
         <a className="text-link" href={links.quality} {...newTab(links.quality)}>
           How we measure quality →

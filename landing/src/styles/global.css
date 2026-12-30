@@ -1567,7 +1567,7 @@ main > section:focus,
 }
 .mt-row {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1.6fr 1fr 0.8fr 0.8fr;
+  grid-template-columns: 1.4fr 1fr 2fr 0.8fr;
   gap: 16px;
   align-items: center;
   padding: 14px 0;
@@ -1605,31 +1605,6 @@ main > section:focus,
   padding-left: 8px;
   color: var(--ink);
   font-weight: 500;
-}
-.v1 {
-  margin-top: 64px;
-  padding: 24px;
-  border-radius: 18px;
-  border: 1px dashed rgba(255, 255, 255, 0.18);
-}
-.v1-head {
-  font-size: 14px;
-  color: var(--muted);
-}
-.v1-grid {
-  margin-top: 18px;
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
-}
-.v1-cell {
-  display: grid;
-  gap: 6px;
-}
-.odo-mid {
-  font-size: clamp(30px, 3vw, 44px);
-  font-weight: 500;
-  color: var(--text);
 }
 
 /* ---------- library ---------- */
@@ -2173,8 +2148,7 @@ main > section:focus,
   .card3 {
     min-height: 0;
   }
-  .odos,
-  .v1-grid {
+  .odos {
     grid-template-columns: 1fr 1fr;
   }
   .odo-cell {
@@ -2690,7 +2664,6 @@ main > section:focus,
   .tile,
   .tile-pre,
   .mt-bar,
-  .v1,
   .term,
   .contact-panel,
   .contact-panel a,
@@ -2911,10 +2884,6 @@ main > section:focus,
     content: attr(data-label);
     font-size: 12px;
     color: var(--faint);
-  }
-
-  .v1-cell {
-    align-content: start;
   }
 
   .lib a {
